@@ -22959,7 +22959,10 @@ static void TestPrometheiaCastQt()
         rPt);
       Check(rSep <= 0.5, "%s: planets and points within 0.5\" of Swiss "
         "(%.4f\", %s)", szScen, rSep, iW >= 0 ? szObjName[iW] : "-");
-      Check(rSepS <= 1.5, "%s: small bodies and stars within 1.5\" of Swiss "
+      // Swiss's own asteroid file comes in editions. In 1905 the worst here
+      // is 1.3" (Vesta) against the shipped seas_18.se1 and 1.8" (Juno)
+      // against a 2023 one, with this source's answer the same in both.
+      Check(rSepS <= 2.5, "%s: small bodies and stars within 2.5\" of Swiss "
         "(%.4f\", %s)", szScen, rSepS, iWS >= 0 ? szObjName[iWS] : "-");
       Check(rSp <= 3e-4 && rSpS <= 3e-4 && rLat <= 3e-4, "%s: daily motion "
         "within 3e-4 degrees of Swiss (%.2e %s, %.2e %s, latitude %.2e)",
