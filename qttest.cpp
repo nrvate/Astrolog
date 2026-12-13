@@ -19301,16 +19301,34 @@ static void TestHorizonsEmulationQt();
 
 extern QNetworkAccessManager *PnamSwapTestQt(QNetworkAccessManager *);
 
-// A network that answers nothing, counting what it is asked.
+// A network that answers nothing, counting what it is asked. No socket is
+// opened: a closed port refuses at once on Linux, and timed out after 30
+// seconds on a macOS runner.
+class DeadReplyQt : public QNetworkReply {
+public:
+  DeadReplyQt(CONST QNetworkRequest &req, QObject *par) : QNetworkReply(par) {
+    setRequest(req);
+    setUrl(req.url());
+    open(QIODevice::ReadOnly);
+    setError(ConnectionRefusedError, "Connection refused");
+    QTimer::singleShot(0, this, [this]() {
+      setFinished(true);
+      emit finished();
+    });
+  }
+  void abort() override {}
+protected:
+  qint64 readData(char *, qint64) override { return -1; }
+};
+
 class DeadNetQt : public QNetworkAccessManager {
 public:
   int cReq = 0;
 protected:
-  QNetworkReply *createRequest(Operation op, CONST QNetworkRequest &,
-    QIODevice *pdev) override {
+  QNetworkReply *createRequest(Operation, CONST QNetworkRequest &req,
+    QIODevice *) override {
     cReq++;
-    return QNetworkAccessManager::createRequest(op, QNetworkRequest(
-      QUrl("http://127.0.0.1:1/")), pdev);
+    return new DeadReplyQt(req, this);
   }
 };
 
@@ -20306,6 +20324,8 @@ static void TestEphSrvQt()
     sprintf2(S(szVer1), "astrolog-ephd 0.1-test");
     sprintf2(S(szVer2), "astrolog-ephd 0.3-old");
     sprintf2(S(szVer3), "astrolog-ephd 0.2-f32");
+    // Asked for by address: they listen on IPv4 only, and "localhost" can be
+    // ::1 alone, as it was on GitHub's macOS runners in December 2026.
     Check(srv1.listen(QHostAddress::LocalHost) &&
       srv2.listen(QHostAddress::LocalHost) &&
       srv3.listen(QHostAddress::LocalHost),
@@ -20317,7 +20337,7 @@ static void TestEphSrvQt()
     // Select the backend, pointed at the first.
     EphSourceSet("server,swiss");
     EphSrvFinalizeQt();
-    sprintf2(S(sz), "localhost:%d", (int)srv1.serverPort());
+    sprintf2(S(sz), "127.0.0.1:%d", (int)srv1.serverPort());
     FEphParamSet(epServerUrl, sz);
     EphSrvStartupQt();
     Check(NEphSrvStateTestQt() == 1, "the startup hook begins connecting");
@@ -20389,7 +20409,7 @@ static void TestEphSrvQt()
     // Drop, and be refused by a server too old for us. Closing the
     // server only stops its listening; the client socket is what drops.
     SetBackoffEphSrvTestQt(100);   // Hurry the ladder.
-    sprintf2(S(sz), "localhost:%d", (int)srv2.serverPort());
+    sprintf2(S(sz), "127.0.0.1:%d", (int)srv2.serverPort());
     FEphParamSet(epServerUrl, sz);
     if (pconn1 != NULL)
       pconn1->close();
@@ -20420,7 +20440,7 @@ static void TestEphSrvQt()
 
     // The third server tells the truth and carries the f32 caps bit; the
     // in-flight request is re-sent there verbatim.
-    sprintf2(S(sz), "localhost:%d", (int)srv3.serverPort());
+    sprintf2(S(sz), "127.0.0.1:%d", (int)srv3.serverPort());
     FEphParamSet(epServerUrl, sz);
     Check(FWaitEstQt(2, 10000), "the client re-welcomes on the third server");
     pw = PwelcEphSrvTestQt();
@@ -20447,7 +20467,7 @@ static void TestEphSrvQt()
       Check(srv4.listen(QHostAddress::LocalHost), "the fourth loopback listens");
       WireEphLoopbackQt(&srv4, &bProto4, &dwCaps4, "too-new", &baReq4, &pconn4);
       EphSrvFinalizeQt();
-      sprintf2(S(sz), "localhost:%d", (int)srv4.serverPort());
+      sprintf2(S(sz), "127.0.0.1:%d", (int)srv4.serverPort());
       FEphParamSet(epServerUrl, sz);
       EphSrvStartupQt();
       tim.start();
@@ -20533,7 +20553,7 @@ static void TestEphSrvQt()
       });
     EphSourceSet("server,swiss");
     EphSrvFinalizeQt();
-    sprintf2(S(sz), "localhost:%d", (int)srvMute.serverPort());
+    sprintf2(S(sz), "127.0.0.1:%d", (int)srvMute.serverPort());
     FEphParamSet(epServerUrl, sz);
     SetHelloSrvTestQt(400);
     EphSrvStartupQt();
@@ -20566,7 +20586,7 @@ static void TestEphSrvQt()
       WireEphLoopbackQt(&srvWait, &bProto, &dwCaps, "silent", &baReqW,
         &pconnW);
       EphSrvFinalizeQt();
-      sprintf2(S(sz), "localhost:%d", (int)srvWait.serverPort());
+      sprintf2(S(sz), "127.0.0.1:%d", (int)srvWait.serverPort());
       FEphParamSet(epServerUrl, sz);
       EphSrvStartupQt();
       Check(FWaitEstQt(2, 5000), "welcomed by the silent server");
