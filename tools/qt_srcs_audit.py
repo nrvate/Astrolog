@@ -81,6 +81,30 @@ def unguarded_posix(sources):
     return hits
 
 
+# C++ headers that bring in <locale>, where Microsoft's library has members
+# called what astrolog.h's short macros are (neg, loop). Included after it
+# they are a hundred errors inside the library, on a Windows runner only --
+# behind #ifdef _WIN32 as much as not, so #if depth does not matter here.
+LOCALE_HEADERS = ('filesystem', 'locale', 'iostream', 'istream', 'ostream',
+                  'sstream', 'fstream', 'iomanip', 'regex')
+
+
+def locale_after_astrolog(sources):
+    hits = []
+    for name in sources:
+        path = os.path.join(ROOT, name)
+        if not os.path.exists(path):
+            continue
+        after = False
+        for i, line in enumerate(open(path, errors='replace'), 1):
+            m = re.match(r'\s*#\s*include\s*[<"]([^>"]+)[>"]', line)
+            if m and m.group(1) == 'astrolog.h':
+                after = True
+            elif m and after and m.group(1) in LOCALE_HEADERS:
+                hits.append((name, i, m.group(1)))
+    return hits
+
+
 def main():
     bad = 0
     srcs = os.popen("python3 '%s' --test"
@@ -95,6 +119,14 @@ def main():
               'header does not exist. Guard it, or use the Qt equivalent --\n'
               'QDir::tempPath(), QCoreApplication::applicationPid(),\n'
               'QFile::remove() replaced the last set.')
+    hits = locale_after_astrolog([x for x in srcs if x.endswith('.cpp')])
+    if hits:
+        bad = 1
+        print('C++ library headers included after astrolog.h:')
+        for name, line, hdr in hits:
+            print('  %s:%d  <%s>' % (name, line, hdr))
+        print("\nMicrosoft's do not compile under astrolog.h's macros. "
+              'Include\nthem before it.')
     groups_bad = 0
     for makefile, argv in PAIRS:
         used, asked = groups_used(makefile), groups_asked(argv)

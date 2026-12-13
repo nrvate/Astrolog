@@ -24,6 +24,11 @@
 // one with the library: the server route asks a v4 server for those bodies
 // with the same elements this source computes them from (ephreq.h,
 // FEphV4FromSwiss), so the two routes cannot ask different questions.
+// Before astrolog.h, whose short macros (neg, loop) are names Microsoft's
+// <locale> uses, and <filesystem> brings that in.
+#if defined(PROMETHEIA) && defined(_WIN32)
+#include <filesystem>
+#endif
 #include "astrolog.h"
 #include "swephexp.h"
 #include "ephpromelem.h"
@@ -346,9 +351,6 @@ double REphPromElemDiff(CONST char *szFile)
 #include <stdarg.h>
 #include <time.h>
 #include <chrono>
-#ifdef _WIN32
-#include <filesystem>
-#endif
 #include <set>
 #include <string>
 #include <vector>
