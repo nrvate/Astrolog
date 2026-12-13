@@ -142,6 +142,12 @@ void DisplayCredits(void)
   PrintW(
     "Ephemeris Free Edition at http://www.astro.com/swisseph.",
     kGreenA);
+#ifdef QT
+  PrintW("Windows and dialogs use Qt: https://www.qt.io - Copyright (C) The Qt",
+    kDkCyanA);
+  PrintW("Company Ltd. and contributors, under the GNU LGPL version 3.",
+    kDkCyanA);
+#endif
   PrintW("Original planetary calculation formulas were converted from",
     kDkGreenA);
   PrintW(

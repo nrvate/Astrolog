@@ -7,7 +7,7 @@ http://www.astrolog.org/ftp/ast80src.zip — the changes upstream made in
 
 Everything Astrolog does, and all of its chart calculation and drawing
 code, is Walter D. Pullen's work. See license.htm. Two libraries are
-vendored: the Swiss Ephemeris (its licence is part of license.htm) and,
+vendored: the Swiss Ephemeris (GNU AGPL 3; swisseph-license.txt) and,
 for writing animated GIFs, cgif (MIT; cgif-license.txt). A third is a
 git submodule, `prometheia/`: [Ephemeris
 Prometheia](https://github.com/nrvate/ephemeris-prometheia)

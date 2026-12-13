@@ -2,10 +2,11 @@ Third-party licences: what Ephemeris Prometheia brings into Astrolog
 ==========================================================================
 
 Astrolog is free software under the GNU General Public License; the text is
-in license.htm, and the credits of Astrolog's own older parts, the Swiss
-Ephemeris among them, are in the program's About box and in astrolog.htm.
-The animated GIF writer's licence is cgif-license.txt, and the fonts' are in
-font/.
+in license.htm, and the credits of Astrolog's own older parts are in the
+program's About box and in astrolog.htm. The Swiss Ephemeris's licence is
+swisseph-license.txt, the animated GIF writer's cgif-license.txt, and the
+fonts' are in font/. Qt's, in the packages that bring Qt with them, is
+qt-licenses.txt.
 
 This file covers Ephemeris Prometheia, which computes charts by default, and
 what is compiled or shipped with it. The licence texts below are quoted

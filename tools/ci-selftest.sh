@@ -170,6 +170,12 @@ expect 0    "submodule: a source tree with no .git" tools/ci-assert-submodule.sh
 # a Windows runner did, and that path held a NameError -- dry run 5 on
 # 2026-10-25 failed there, after the whole Windows suite had passed.
 W="$T/windist"
+# What every install or package holds, for the staged trees below and their
+# one check, tools/ci-verify-data.sh.
+LICENCES="license.htm cgif-license.txt swisseph-license.txt third-party-licenses.txt"
+SHIPPED="astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv
+         earth.bmp astrlog3.ico astrolog.htm changes.htm astrolog.url astrlog2.url
+         $LICENCES"
 mkdir -p "$W/platforms" "$W/tls" "$W/icons" "$W/font"
 # The ephemeris is checked to the byte, so the staged trees need the real
 # files: one copy here, and hard links to that copy everywhere below. Break
@@ -179,18 +185,22 @@ cp -Rl "$T/ephem" "$W/ephem"
 for f in astrolog.exe Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Network.dll \
          Qt6WebSockets.dll vcruntime140.dll msvcp140.dll platforms/qwindows.dll \
          platforms/qoffscreen.dll tls/qschannelbackend.dll icons/astrolog16.png \
-         icons/astrolog32.png icons/astrolog48.png astrlog1.ico astrlog3.ico \
-         astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
-         earth.bmp astrolog.htm changes.htm license.htm cgif-license.txt \
-         third-party-licenses.txt SHA256SUMS; do : > "$W/$f"; done
+         icons/astrolog32.png icons/astrolog48.png astrlog1.ico \
+         $SHIPPED qt-licenses.txt SHA256SUMS; do echo x > "$W/$f"; done
 expect 0    "windows dist: a complete staged tree" python3 tools/qt_windows_dist_audit.py "$W"
 rm "$W/ephem/astrolog-bodies.epm"
 expect fail "windows dist: the Prometheia body catalog missing" python3 tools/qt_windows_dist_audit.py "$W"
 : > "$W/ephem/astrolog-bodies.epm"
 expect fail "windows dist: the body catalog there and empty" python3 tools/qt_windows_dist_audit.py "$W"
 rm "$W/ephem/astrolog-bodies.epm"; ln "$T/ephem/astrolog-bodies.epm" "$W/ephem/"
-rm "$W/third-party-licenses.txt"
-expect fail "windows dist: the third-party licences missing" python3 tools/qt_windows_dist_audit.py "$W"
+for f in $LICENCES qt-licenses.txt astrolog.url; do
+  rm "$W/$f"
+  expect fail "windows dist: no $f" python3 tools/qt_windows_dist_audit.py "$W"
+  echo x > "$W/$f"
+done
+: > "$W/ephem/.hidden"
+expect fail "windows dist: a hidden file in ephem/" python3 tools/qt_windows_dist_audit.py "$W"
+rm "$W/ephem/.hidden"
 
 # ci-verify-ephem.sh: the committed files pass; one short, one missing and one
 # extra each fail. The .441 is the file whose damage a chart cannot show.
@@ -208,15 +218,24 @@ expect fail "verify-ephem: no such directory" tools/ci-verify-ephem.sh "$T/nodir
 # ci-verify-data.sh: what tools/package-macos.sh asks of the .app, which no
 # machine here can build. Each licence file is asked for by removing it.
 D="$T/data"; mkdir -p "$D/font"; cp -Rl "$T/ephem" "$D/ephem"
-for f in astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
-         earth.bmp astrlog3.ico astrolog.htm changes.htm license.htm \
-         cgif-license.txt third-party-licenses.txt; do : > "$D/$f"; done
+for f in $SHIPPED; do echo x > "$D/$f"; done
 expect 0    "verify-data: the data and the licences" tools/ci-verify-data.sh "$D"
-for f in license.htm cgif-license.txt third-party-licenses.txt astrolog.as; do
+for f in $LICENCES astrolog.as astrolog.url astrlog2.url; do
   rm "$D/$f"
   expect fail "verify-data: no $f" tools/ci-verify-data.sh "$D"
-  : > "$D/$f"
+  echo x > "$D/$f"
 done
+: > "$D/license.htm"
+expect fail "verify-data: an empty license.htm" tools/ci-verify-data.sh "$D"
+echo x > "$D/license.htm"
+# Qt's licence, only where Qt is: Windows' DLLs, then the .app's frameworks.
+: > "$D/Qt6Core.dll"
+expect fail "verify-data: Qt's DLLs and no qt-licenses.txt" tools/ci-verify-data.sh "$D"
+rm "$D/Qt6Core.dll"; mkdir -p "$T/Frameworks/QtCore.framework"
+expect fail "verify-data: Qt's frameworks and no qt-licenses.txt" tools/ci-verify-data.sh "$D"
+echo x > "$D/qt-licenses.txt"
+expect 0    "verify-data: Qt's frameworks and its licence" tools/ci-verify-data.sh "$D"
+rmdir "$T/Frameworks/QtCore.framework" "$T/Frameworks"; rm "$D/qt-licenses.txt"
 rm "$D/ephem/sb441-p1900p2100.bsp"
 expect fail "verify-data: no asteroid kernel" tools/ci-verify-data.sh "$D"
 
@@ -243,14 +262,11 @@ expect fail "build-check: no TLS" bc 'DEFAULT Chir: 16Can03\nPROMETHEIA Chir: 16
 # ci-verify-package.sh: a tree with every required file and a manifest
 # that covers them passes; an empty tree, a missing data file, a
 # forbidden file and a stale manifest each fail.
-stage() {  # stage <dir>: the required payload as empty files, manifest written.
+stage() {  # stage <dir>: the required payload as stand-ins, manifest written.
   # The ephemeris files are the real ones, hard links to one copy: the
   # check reads every byte of them.
   mkdir -p "$1/font"; cp -Rl "$T/ephem" "$1/ephem"
-  for f in astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
-           earth.bmp astrolog.htm changes.htm license.htm cgif-license.txt astrlog3.ico \
-           third-party-licenses.txt \
-           astrolog.exe; do : > "$1/$f"; done
+  for f in $SHIPPED astrolog.exe; do echo x > "$1/$f"; done
   (cd "$1" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 }
 stage "$T/pkg"

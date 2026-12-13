@@ -30,7 +30,7 @@ into a VM: the same tree plus astrolog-qt-test.exe, the -DQTTEST build.
 The shipped tree must NOT carry it, so without --test its presence fails.
 """
 import hashlib
-import os, sys, glob
+import os, sys
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 d = args[0] if args else "dist"
@@ -90,9 +90,10 @@ need("astrlog3.ico", "the planet every dialog shows (PixAstrologIconQt())")
 # named on the runner that forgot it, not two jobs downstream.
 for f in ("astrolog.as", "atlas.as", "timezone.as", "sefstars.txt",
           "seorbel.txt", "astexo.csv", "earth.bmp",
-          "astrolog.htm", "changes.htm"):
+          "astrolog.htm", "changes.htm", "astrolog.url", "astrlog2.url"):
     need(f, "data every package ships")
-for f in ("license.htm", "cgif-license.txt", "third-party-licenses.txt"):
+for f in ("license.htm", "cgif-license.txt", "swisseph-license.txt",
+          "third-party-licenses.txt", "qt-licenses.txt"):
     need(f, "a licence that has to come with the program")
 need(os.path.join("font"), "the chart fonts")
 need("SHA256SUMS", "the manifest tools/package-windows-qt.py writes")
@@ -117,9 +118,10 @@ for f in sorted(here):
     with open(path, "rb") as fh:
         if hashlib.sha256(fh.read()).hexdigest() != here[f]:
             bad.append(f"ephem/{f}  -- not the committed file")
-for f in glob.glob(os.path.join(d, "ephem", "*")):
-    if os.path.basename(f) not in here:
-        bad.append(f"ephem/{os.path.basename(f)}  -- not in tools/ephem-digests.txt")
+# listdir, where glob's "*" would pass over a hidden file.
+for f in os.listdir(os.path.join(d, "ephem")) if os.path.isdir(os.path.join(d, "ephem")) else []:
+    if f not in here:
+        bad.append(f"ephem/{f}  -- not in tools/ephem-digests.txt")
 
 if bad:
     print(f"THE WINDOWS TREE IS INCOMPLETE ({d}):")

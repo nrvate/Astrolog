@@ -264,7 +264,8 @@ DATADIR = $(DESTDIR)$(PREFIX)/share/astrolog
 CMDS = $(NAME) astrolog-qt
 DATA_FILES = astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt \
   astexo.csv earth.bmp astrlog1.ico astrlog3.ico astrolog.htm changes.htm \
-  license.htm cgif-license.txt third-party-licenses.txt
+  astrolog.url astrlog2.url \
+  license.htm cgif-license.txt swisseph-license.txt third-party-licenses.txt
 DATA_DIRS = ephem font icons
 
 # The Qt build also gets a menu entry and an icon, in the two places the
