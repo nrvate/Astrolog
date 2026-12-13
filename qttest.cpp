@@ -24060,8 +24060,14 @@ static void TestEphNoticeQt()
   flag fHourSav;
 
   FEphParamSet(epPrometheiaEphemeris, "");
-  sz = SzEphCastSaysQt(1990);
-  Check(!FSzSet(sz), "a cast Prometheia answers says nothing (\"%s\")", sz);
+  {
+    flag fIgnSav = ignore[oSou];
+    ignore[oSou] = fFalse;
+    sz = SzEphCastSaysQt(1990);
+    ignore[oSou] = fIgnSav;
+    Check(!FSzSet(sz), "a cast Prometheia answers says nothing, the South "
+      "Node included (\"%s\")", sz);
+  }
   sz = SzEphCastSaysQt(1850);
   Check(!FSzSet(sz) && planet[oSun] != 0.0, "nor does a date handed to the "
     "Swiss files (\"%s\")", sz);

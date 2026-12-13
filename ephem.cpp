@@ -1757,8 +1757,10 @@ void EphNoticeCast(CONST EPHQUERY *pq, flag fGeoAny)
         ClearB((pbyte)rgwTold, sizeof(rgwTold));
       for (i = 0; i < pq->cobj; i++) {
         int obj = pq->rgobj[i];
+        // Not the South Node: ComputeEphem() asks and no source has it, as
+        // it is set opposite the North Node afterwards.
         if (pq->rgisrc[i] != ephSrcNone || !FBetween(obj, 0, objMax-1) ||
-          (ignore[obj] && !fNone))
+          obj == oSou || (ignore[obj] && !fNone))
           continue;
         rgi[cOpen++] = i;
         if ((rgwTold[obj] & (1 << Min(rgbEphErr1[i], 15))) == 0)
