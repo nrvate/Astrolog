@@ -880,7 +880,7 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
       if (eq.rgrow[i].nErr == ephErrUnknownBody && FEqSz(szKey, "prometheia")
         && !FSzSet(us.rgszEphParam[epPrometheiaCatalog]))
         sprintf2(S(szT), "%s: no data -- asteroids and centaurs come from "
-          "the Asteroid Catalog, and none is set", szObjDisp[rgobj[i]]);
+          "the Asteroid Catalog, and none is in use", szObjDisp[rgobj[i]]);
       else if (FSzSet(szCap)) {
         char szR[cchSzMax*2];
         SzEphTestReason(szCap, S(szR));
@@ -954,6 +954,10 @@ void SzEphDialogStatus(CONST char *szKey, flag fTyped, int nTick, char *sz,
     return;
   }
   SzEphChainHead(us.szEphemSource, S(szHead));
+  if (FEqSz(szKey, "none") && FEqSz(szHead, szKey)) {
+    sprintf2(sz, cch, "%s", "In use.");
+    return;
+  }
   if (fTyped || !FEqSz(szHead, szKey)) {
     sprintf2(sz, cch, "%s", "Press Test to check that it works.");
     return;
@@ -1355,7 +1359,6 @@ void SwissRestoreEphemCast(int n)
 
 
 static flag FEphNoticeWalk(char *, int);
-static void EphSay(CONST char *);
 
 // Submit a side-call query: one query per instant (the side calls take
 // their instants one at a time this phase), down the user's own chain
@@ -1689,14 +1692,19 @@ static dword LwEphSettings()
 #endif
 
 
-// Show a message about the ephemeris. The GUI's first chart is cast
-// before its window exists, and a warning then reaches only stderr, so
-// the Qt build keeps the text and shows it again once the window is up.
+// Show a message about the ephemeris. These arise inside a cast, so the Qt
+// build keeps the text until the cast and the drawing around it are done: a
+// box runs the event loop, where a timer or a resize would cast or draw
+// again in the middle of this one. The first chart's are kept until there
+// is a window, and go to stderr as well.
 
-static void EphSay(CONST char *sz)
+void EphSay(CONST char *sz)
 {
+  if (FWarningCaptured(sz))
+    return;
 #ifdef QT
-  EphNoticeQt(sz);
+  if (FWarnLaterQt(sz))
+    return;
 #endif
   PrintWarning(sz);
 }
@@ -1721,7 +1729,10 @@ static flag FEphNoticeWalk(char *szOut, int cch)
   dword lw;
   int i;
 
-  if (isrcEphInstead == ephSrcNone)
+  // Nor of a side call answered by a source the user did not choose: the
+  // stars come from sefstars.txt whatever the chain is, the planets do not.
+  if (isrcEphInstead == ephSrcNone ||
+    !FEphChainHas(PephsrcGet(isrcEphInstead)->szKey))
     return fFalse;
   if (isrcEphBad != ephSrcNone) {
     lw = LwEphSettings();
@@ -1793,6 +1804,10 @@ void EphNoticeCast(CONST EPHQUERY *pq, flag fGeoAny)
       ;
     fNone = i >= pq->cobj && !fGeoAny;
     sprintf2(S(szWhy), "%s", szEphNoSourceWhy);
+    // Asked, and it answered nothing: its own words for that.
+    if (fNone && !FSzSet(szWhy) && isrcEphWarn != ephSrcNone)
+      sprintf2(S(szWhy), "%s (%s)", PephsrcGet(isrcEphWarn)->szName,
+        szEphWarn);
 #ifdef PROMETHEIA
     if (FEphChainHas("prometheia")) {
       static dword lwTold = 0;
@@ -1852,7 +1867,11 @@ void EphNoticeCast(CONST EPHQUERY *pq, flag fGeoAny)
       fSay = fNone && !is.fNoEphFile;
     if (fSay && fNone)
       sprintf2(S(sz), "No ephemeris source could answer this chart%s%s. "
-        "Every body reads 0Ari00'00\".", FSzSet(szWhy) ? ": " : "", szWhy);
+        "Every body reads 0Ari00'00\"."
+#ifdef QT
+        " Setting / Ephemeris Settings chooses the source and tests it."
+#endif
+        , FSzSet(szWhy) ? ": " : "", szWhy);
   }
   if (fSay)
     is.fNoEphFile = fTrue;

@@ -3033,6 +3033,23 @@ static flag FDirHasEphemQ(CONST char *szDir)
 }
 
 
+// Whether a file starts as every JPL DE file does, with its title. Swiss
+// takes its sizes from the head of whatever file it is given, and one that
+// is not a DE file crashed it.
+static flag FJplFileHead(CONST char *szFile)
+{
+  char rgch[4] = "";
+  FILE *file = fopen(szFile, "rb");
+
+  if (file == NULL)
+    return fFalse;
+  if (fread(rgch, 1, 3, file) != 3)
+    rgch[0] = chNull;
+  fclose(file);
+  return FEqSz(rgch, "JPL");
+}
+
+
 // The JPL file Swiss opens when none is named: the library's own default,
 // which only this file's headers define, where it is found, else any JPL
 // file this program knows by name, widest first. The last one ships in
@@ -3047,7 +3064,7 @@ CONST char *SzJplFileDefault()
   int i;
 
   for (i = 0; i < (int)(sizeof(rgsz)/sizeof(*rgsz)); i++)
-    if (FSwissFindFile(rgsz[i], S(szT)))
+    if (FSwissFindFile(rgsz[i], S(szT)) && FJplFileHead(szT))
       return rgsz[i];
   return rgsz[0];
 }
@@ -3139,7 +3156,7 @@ static void AddDirEphemQ(EDL *pedl, CONST char *szDir, flag fExplicit)
 // Join selected directories into the one string Swiss takes. fWhich picks
 // which entries go in: the ones that hold an ephemeris, or all of them.
 //
-// Returns the number that did not fit. Entries the USER named survive a
+// Returns the number of the user's that did not fit. Entries the USER named survive a
 // squeeze and guesses are dropped first, because a -Yi the user typed
 // disappearing from the path with no message is the exact failure this
 // whole routine exists to prevent -- and a guess that is dropped costs
@@ -3165,7 +3182,7 @@ static int CDirJoinEphemQ(CONST EDL *pedl, char *szPath, int cchPath,
         continue;
       cchT = CchSz(pedl->rgsz[i]) + (cch > 0);
       if (cch + cchT >= cchPath) {
-        cLost++;
+        cLost += pedl->rgfExplicit[i];
         continue;
       }
       rgfIn[i] = fTrue;
@@ -3287,6 +3304,22 @@ flag FSwissEphSubstituted(flag fReset)
   if (fReset)
     fSwissEphSubstituted = fFalse;
   return f;
+}
+
+
+// Whether a JPL file answered nothing, given what Swiss returned for a call
+// with these flags: a date outside the file's years fails for a star or a
+// barycentric position, and anything else comes back from Moshier. If so,
+// the flags ask the Swiss files instead, as Swiss itself does when there is
+// no JPL file at all.
+
+static flag FSwissJplMissed(int nRet, int32 *piflag)
+{
+  if (!(*piflag & SEFLG_JPLEPH) || (nRet >= 0 && !(nRet & SEFLG_MOSEPH)))
+    return fFalse;
+  *piflag = (*piflag & ~(int32)grfSwissEph) | SEFLG_SWIEPH;
+  fSwissEphSubstituted = fTrue;
+  return fTrue;
 }
 
 
@@ -3486,7 +3519,14 @@ void SwissEnsurePath()
   if (NSwissEphem() == 2) {
     // The record first: finding the default asks for the path just set.
     sprintf2(S(szJplFileSet), "%s", pchJpl);
-    swe_set_jpl_file(FSzSet(pch) ? pch : SzJplFileDefault());
+    if (!FSzSet(pch))
+      swe_set_jpl_file(SzJplFileDefault());
+    else if (FSwissFindFile(pch, S(szT)) && !FJplFileHead(szT)) {
+      // A name no file has, so that Swiss does not open it.
+      sprintf2(S(szT), "%s (not a JPL file)", pch);
+      swe_set_jpl_file(szT);
+    } else
+      swe_set_jpl_file(pch);
   }
 
   // Delta-T is a function of WHICH ephemeris answers: the library takes
@@ -4208,7 +4248,8 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
 {
   char sz[cchSzMax], szAll[cchSzMax], szName[cchSzDef], *pch, *pchEnd, *pchT;
   int j, k, nPnt = 0, nFlg = 0;
-  flag fFlag, f;
+  flag fFlag, f, fPunct;
+  int nWhole;
 
   while (*szIn && *szIn <= ' ')
     szIn++;
@@ -4220,6 +4261,17 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
   while ((uchar)pch[-1] <= ' ')
     *--pch = chNull;
   sprintf2(S(szAll), "%s", sz);
+  // A name with punctuation in it, or of more than one word, is looked up
+  // whole before the cut below: "O'Connor" is not the object "O".
+  for (pchT = sz; *pchT >= 'A' || FNumCh(*pchT) || *pchT == ' ' ||
+    (uchar)*pchT >= 0x80; pchT++)
+    ;
+  fPunct = *pchT != chNull;
+  nWhole = FNumCh(*sz) ? -1 : NParseSz(sz, pmObject);
+  if (nWhole < 0 && (fPunct || !FNumCh(*sz)) && FObjSelAsteroid(sz, &j)) {
+    pod->nTyp = 1; pod->nObj = j; pod->nPnt = pod->nFlg = 0;
+    return fTrue;
+  }
   pchEnd = pch;
   for (pch--; pch > sz && *pch >= 'A'; pch--)
     ;
@@ -4247,6 +4299,9 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
   // "50foo" was object 50. No object's name starts with its own index.
   if (k == 2 && FNumCh(*pch) && j == NFromSz(pch))
     j = -1;
+  // Nor is what stands before a name's punctuation the name: "'Oumuamua".
+  if (k == 2 && fPunct)
+    j = nWhole;
   for (pch = pchEnd-1; pch > sz && *pch >= 'A'; pch--)
     ;
   fFlag = pch > sz && FObjSelFlagRun(pch+1);
@@ -4283,6 +4338,12 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
       if (*pch == 'T') nFlg |= 16;
       if (*pch == 'V') nFlg |= 32;
     }
+  // "Sedna" is the body, not whatever the custom slot of that name holds: a
+  // slot that names another slot has no position.
+  if (k == 2 && FCust(j)) {
+    k = rgTypSwissDef[j - custLo];
+    j = rgObjSwissDef[j - custLo];
+  }
   pod->nTyp = k; pod->nObj = j; pod->nPnt = nPnt; pod->nFlg = nFlg;
   return fTrue;
 }
@@ -4730,12 +4791,14 @@ flag FSwissPlanet(int ind, real jd, int indCent,
     iflagCall = (iflagCall & ~(int32)SEFLG_SIDEREAL) | SEFLG_J2000 |
       SEFLG_NONUT;
   if (ss.nPnt == 0) {
-    if (ss.iobjCent < 0)
-      // Normal geocentric or heliocentric position.
-      nRet = swe_calc(jde, ss.iobj, iflagCall, xx, serr);
-    else
-      // Alternate position orbiting an unusual central object.
-      nRet = swe_calc_pctr(jde, ss.iobj, ss.iobjCent, iflagCall, xx, serr);
+    do {
+      if (ss.iobjCent < 0)
+        // Normal geocentric or heliocentric position.
+        nRet = swe_calc(jde, ss.iobj, iflagCall, xx, serr);
+      else
+        // Alternate position orbiting an unusual central object.
+        nRet = swe_calc_pctr(jde, ss.iobj, ss.iobjCent, iflagCall, xx, serr);
+    } while (FSwissJplMissed(nRet, &iflagCall));
     if (nRet >= 0 && (nRet & grfSwissEph) != (iflagCall & grfSwissEph))
       fSwissEphSubstituted = fTrue;
     // A body's rates are differenced from the positions we report, like a
@@ -4764,8 +4827,10 @@ flag FSwissPlanet(int ind, real jd, int indCent,
     if (fRotNode)
       iflagNode = (iflagCall & ~(int32)(SEFLG_J2000 | SEFLG_ICRS)) |
         SEFLG_NONUT;
-    nRet = swe_nod_aps(jde, ss.iobj, iflagNode, ss.nNodMethod,
-      xnasc, xndsc, xperi, xaphe, serr);
+    do
+      nRet = swe_nod_aps(jde, ss.iobj, iflagNode, ss.nNodMethod,
+        xnasc, xndsc, xperi, xaphe, serr);
+    while (FSwissJplMissed(nRet, &iflagNode));
     switch (ss.nPnt) {
     case 1:  px = xnasc; break;  // North node
     case 2:  px = xndsc; break;  // South node
@@ -4804,7 +4869,7 @@ flag FSwissPlanet(int ind, real jd, int indCent,
 #else
       sprintf2(S(szErr), "%s", serr);
 #endif
-      PrintWarning(szErr);
+      EphSay(szErr);
     }
     return fFalse;
   }
@@ -4981,15 +5046,66 @@ CONST char *szStarNameSwiss[cStar+1] = {"",
 // name. The same translation SwissComputeStars() has always done, split
 // out so the query build and the brightness pass share it.
 
+// A name that sefstars.txt and Ephemeris Prometheia give to two different
+// stars ("Marfak" is mu Cas to one, alpha Per to the other) goes out as the
+// file's designation, ",muCas", which means one star to every source.
+
 static void FSwissStarName(int istar, char *sz)
 {
+  char szT[cchSzMax], serr[AS_MAXCH], *pch;
+  double xx[6];
+  real rRA = 0.0, rDec = 0.0;
+
   if (!FSzSet(szStarCustom[istar])) {
     if (*szStarNameSwiss[istar])
       sprintf2(sz, cchSzDef, "%s", szStarNameSwiss[istar]);
     else
       sprintf2(sz, cchSzDef, "%s", szObjName[oNorm+istar]);
-  } else
+  } else {
     sprintf2(sz, cchSzDef, "%s", szStarCustom[istar]);
+    sprintf2(S(szT), "%s", sz);
+    if (FEphPromStarPlace(sz, &rRA, &rDec) && swe_fixstar2(szT, rJD2000,
+      SEFLG_SWIEPH | SEFLG_EQUATORIAL | SEFLG_J2000 | SEFLG_NONUT |
+      SEFLG_TRUEPOS | SEFLG_BARYCTR, xx, serr) >= 0 &&
+      (pch = strchr(szT, ',')) != NULL &&
+      SphDistance(rRA, rDec, xx[0], xx[1]) > 0.25)
+      sprintf2(sz, cchSzDef, "%s", pch);
+  }
+}
+
+
+// A star's distance in AU by sefstars.txt, for a source that has none for
+// it, or the billion AU Swiss gives a star without a parallax.
+
+real RSwissStarDist(CONST char *sz)
+{
+  char szT[cchSzMax], serr[AS_MAXCH];
+  double xx[6];
+
+  SwissEnsurePath();
+  sprintf2(S(szT), "%s", sz);
+  if (swe_fixstar2(szT, rJD2000, SEFLG_SWIEPH | SEFLG_HELCTR, xx, serr) < 0)
+    return 1.0e9;
+  return xx[2];
+}
+
+
+// The distance a star's magnitude is for, when Ephemeris Prometheia placed
+// it: its own. A brightness scaled between two catalogs' distances is wrong
+// by however much they differ, 15 magnitudes for omega Phe.
+
+static void StarDistDefOf(CONST EPHQUERY *pq, int obj, CONST char *sz,
+  real *prDist)
+{
+  real r = 0.0;
+  int i;
+
+  for (i = 0; i < pq->cobj && pq->rgobj[i] != obj; i++)
+    ;
+  if (i < pq->cobj && pq->rgisrc[i] != ephSrcNone &&
+    pq->rgisrc[i] == IEphSrcFromKey("prometheia") &&
+    FEphPromStarData(sz, NULL, 0, NULL, &r) && r > 0.0)
+    *prDist = r;
 }
 
 
@@ -5052,7 +5168,8 @@ static int FStarRatePointLocal(void *pv, double dj, double *xx)
 flag FSwissStar(char *sz, real jd, real *rg)
 {
   char serr[AS_MAXCH];
-  int iflag;
+  int32 iflag;
+  int nRet;
   SWISSSPEC ss;
 
   SwissEnsurePath();
@@ -5089,7 +5206,10 @@ flag FSwissStar(char *sz, real jd, real *rg)
   // place, and the callers read it back -- that rewrite IS the display
   // name of a star enumerated by number -- so the caller's own buffer
   // is handed on, not a copy.
-  if (swe_fixstar2(sz, jd, iflag, rg, serr) < 0)
+  do
+    nRet = swe_fixstar2(sz, jd, iflag, rg, serr);
+  while (FSwissJplMissed(nRet, &iflag));
+  if (nRet < 0)
     return fFalse;
   // Registry 2.4: the four stars whose photocentre swings around an
   // unseen companion, which a catalogue's linear proper motion cannot
@@ -5126,6 +5246,7 @@ void SwissComputeStars(real jd, flag fInitBright)
   char sz[cchSzDef], serr[AS_MAXCH], rgszName[cStar + 1][cchSzDef];
   int i, iflag;
   double xx[6], mag;
+  real rDist;
   EPHQUERY eqs;
 
   SwissEnsurePath();
@@ -5177,8 +5298,11 @@ void SwissComputeStars(real jd, flag fInitBright)
         ret[oNorm+i] /= rDegMax/25765.0/rDayInYear;
       SphToRec(xx[2], planet[oNorm+i], planetalt[oNorm+i],
         &space[oNorm+i].x, &space[oNorm+i].y, &space[oNorm+i].z);
-      if (us.fStarMagDist && rStarBrightDef[i] != rStarNot)
-        rStarBright[i] = RStarBright(rStarBrightDef[i], rStarBrightDistDef[i],
+      rDist = rStarBrightDistDef[i];
+      if (us.fStarMagDist)
+        StarDistDefOf(&eqs, oNorm + i, sz, &rDist);
+      if (us.fStarMagDist && rStarBrightDef[i] != rStarNot && rDist > 0.0)
+        rStarBright[i] = RStarBright(rStarBrightDef[i], rDist,
           us.fStarMagAbs ? 10.0 * rPCToAU : xx[2]);
       else
         rStarBright[i] = rStarBrightDef[i];
@@ -5243,6 +5367,7 @@ flag SwissComputeStar(real jd, ES *pes)
   FEphSubmitSide(&eqs);
   if (!FEphReadRaw(&eqs, istar, xx))
     return fFalse;
+  StarDistDefOf(&eqs, istar, pes->sz, &dist1);
   pes->lon = Mod(xx[0] + (us.fSidereal ? us.rZodiacOffset : 0.0) +
     us.rZodiacOffsetAll);
   pes->lat = xx[1];

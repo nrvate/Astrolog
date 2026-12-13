@@ -12492,9 +12492,7 @@ this is the note that explains the wall of dialogs.
     - **Packages** lacked the licences of what Prometheia brings
       (`third-party-licenses.txt`), `ephem/` was checked by count, and
       Chiron was asked of the default chain, where Swiss answers for a dead
-      Prometheia. The settings round trip had been failing unseen. Still
-      open: the Windows and macOS packages carry Qt's libraries without the
-      LGPL text.
+      Prometheia. The settings round trip had been failing unseen.
     - **Nothing depends on a file outside the repository**:
       `tools/test-settings.as` replaces `nrvate.as` as the suite's second
       configuration.
@@ -12526,6 +12524,42 @@ this is the note that explains the wall of dialogs.
     Not changed: `-Yi0`, `-Yi2` to `-Yi9`, `-Yz0` and `-bU` have no control,
     as on Windows. A path holding both quote characters still does not
     survive a save. The server test cannot be cancelled in its ten seconds.
+
+299. **A second round of review** (2026-12-12, the maintainer: "lets kick
+    off another round"): the calculation path, the windows, a sweep of charts
+    against Swiss, and what ships. Two of its findings were from items 297
+    and 298. Fixed:
+
+    - **JPL outside its file's years** gave 0Ari00 for stars, the
+      barycentric Sun and the nodes: Swiss retries the planets with its own
+      files and nothing else. `FSwissJplMissed()` does the rest. A file that
+      is not a JPL one crashed the library; `FJplFileHead()` looks first.
+    - **A server address corrected in the dialog left the planets at
+      0Ari00.** `SrvPrefetchQt()` made its plan and then dropped the old
+      connection, which clears plans (item 298's change).
+    - **A message box could crash a drawing.** Graphic ephemerides cast while
+      they draw, a box runs the event loop, and a resize or the server coming
+      back then drew over the first drawing, or copied a chart with its time
+      zone folded in and moved it by the zone. Ephemeris messages wait for
+      the cast and drawing to end (`FWarnLaterQt()`), a redraw inside a
+      drawing is owed, and a server's recast waits too (`FCastBusyQt()`).
+    - A server not there at startup was silent, and otherwise said up to
+      three times in different words. The chain says it, once, with the
+      address and the reason. `http://host` was taken as a host "http".
+    - **Names.** The dialogs read "O'Connor" and "L'Aquila" as the points O
+      and L, and "Sedna" as the custom slot of that name, which has no
+      position when a slot names another. Every name shipped is asked now.
+      Seven star names mean different stars in the two catalogs; the
+      designation is sent instead.
+    - Andromeda's distance, and the brightness Astrolog scales by it. Lunar
+      nodes had latitude crossings from rounding noise.
+    - The licences of the Swiss Ephemeris (AGPL) and, in the Windows and
+      macOS packages, Qt were not shipped. README's update line left
+      `prometheia/` behind.
+
+    Not changed: barycentric apparent positions differ by the Sun's light
+    bending (EPHEMERIS_ACCURACY_REGISTRY.md 4.6). A planets file overwritten
+    with junk crashes inside Prometheia, which is theirs to fix.
 
 ## Features this fork adds to both builds
 

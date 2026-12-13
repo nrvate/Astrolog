@@ -374,6 +374,7 @@ extern void PrintProgress P((CONST char *));
 extern void PrintNotice P((CONST char *));
 extern void SetWarningCapture P((char *, int));
 extern flag FWarningCaptured P((CONST char *));
+extern void EphSay P((CONST char *));
 extern void PrintWarning P((CONST char *));
 extern void PrintError P((CONST char *));
 extern flag FErrorArgc P((CONST char *, int, int));
@@ -683,6 +684,7 @@ extern flag SwissComputeAsteroidSort P((real, ES *));
 extern void SwissGetObjName P((char *, int, int));
 extern flag FSwissPlanetData P((real, int, real *, real *, real *));
 extern real SwissRefract P((real));
+extern real RSwissStarDist P((CONST char *));
 extern void SwissGetFileData P((real *, real *));
 extern real SwissLatLmt P((real));
 extern real SwissJulDay P((int, int, int, real, int));
@@ -1391,7 +1393,7 @@ extern flag API DlgAbout    P((HWND, uint, WORD, LONG));
 extern int NProcessSwitchesQt P((int, PARSEIN *));
 /* Free what the Qt backend allocated through PAllocate(), at exit.      */
 extern void FinalizeQt P((void));
-extern void EphNoticeQt P((CONST char *));
+extern flag FWarnLaterQt P((CONST char *));
 extern flag FWaitCursorQt P((flag));
 extern flag FGetUrlQt P((CONST char *, CONST char *));
 /* Settings this build stores for the -W switch family, so that      */

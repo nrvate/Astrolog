@@ -878,12 +878,14 @@ static void EphPromAdd(int iep, CONST char *szWhat, CONST char **rgsz,
   }
 }
 
-// The size and time of each file in use, or of one named and left out, so
-// that replacing or repairing it is seen. fTrue if any differs from the last
-// look.
+// The size and time of each file in use, or of the one that would be were it
+// there or sound, so that adding, replacing or repairing it is seen. fTrue if
+// any differs from the last look.
 static flag FEphPromFilesMoved(void)
 {
   CONST char *rgsz[cepPromParam];
+  struct { CONST char **rgsz; int csz; } rgdef[cepPromParam];
+  char szFind[cchEphPromPath];
   EPHPROMFILE rgef[cepPromParam];
   struct stat st;
   int iep;
@@ -891,10 +893,26 @@ static flag FEphPromFilesMoved(void)
 
   rgsz[epPromEphemeris] = szEphPromEphe; rgsz[epPromCatalog] = szEphPromCat;
   rgsz[epPromPerturbers] = szEphPromPert; rgsz[epPromLongspan] = szEphPromLong;
+  rgdef[epPromEphemeris].rgsz = rgszEphe;
+  rgdef[epPromEphemeris].csz = CSZ(rgszEphe);
+  rgdef[epPromCatalog].rgsz = rgszEphPromCat;
+  rgdef[epPromCatalog].csz = CSZ(rgszEphPromCat);
+  rgdef[epPromPerturbers].rgsz = rgszEphPromPert;
+  rgdef[epPromPerturbers].csz = CSZ(rgszEphPromPert);
+  rgdef[epPromLongspan].rgsz = rgszEphPromLong;
+  rgdef[epPromLongspan].csz = CSZ(rgszEphPromLong);
   ClearB((pbyte)rgef, sizeof(rgef));   // Compared whole, padding and all.
   for (iep = 0; iep < cepPromParam; iep++) {
-    CONST char *sz = *rgsz[iep] ? rgsz[iep] : SzEphPromParam(iep);
+    CONST char *sz = rgsz[iep];
 
+    if (*sz == chNull) {
+      *szFind = chNull;
+      if (FSzSet(SzEphPromParam(iep)))
+        FEphPromFindFile(SzEphPromParam(iep), S(szFind));
+      else
+        FEphPromFindFirst(rgdef[iep].rgsz, rgdef[iep].csz, S(szFind));
+      sz = szFind;
+    }
     rgef[iep].lSize = -1;
     if (*sz && stat(sz, &st) == 0) {
       rgef[iep].lSize = (long)st.st_size; rgef[iep].tMod = st.st_mtime;
@@ -1871,8 +1889,9 @@ static flag FSubmitProm(EPHQUERY *pq)
     // No distance (M31: no parallax) is 0 on the wire, but the host places
     // the star in space, and 0 is the Sun's own spot: seen from a node or
     // Lilith, whose vector the chart then subtracts, it landed anywhere.
-    // Swiss says a billion AU for such a star, and so does this.
-    prow->rg[2] = (rga[iO].metaFlags & eph::kMetaNoDistance) ? 1.0e9 :
+    // sefstars.txt may have one, and it says a billion AU where not.
+    prow->rg[2] = (rga[iO].metaFlags & eph::kMetaNoDistance) ?
+      RSwissStarDist(SzSet(pq->rgszName[i])) :
       rga[iO].prgVal[2];
     prow->rg[3] = rga[iO].prgVal[3];
     prow->rg[4] = rga[iO].prgVal[4];
@@ -1962,7 +1981,13 @@ CONST char *SzEphPromObjWhy(int obj)
       }
       sprintf2(S(szWhy), "the date is outside the years its planets files "
         "cover, %s to %s", rgszDate[0], rgszDate[1]);
-    } else
+    } else if (pl->nErr == eph::kOErrUnknownBody && pl->naif > 20000000)
+      // An asteroid by its SPK-ID, which below 50000000 is its number.
+      sprintf2(S(szWhy), "asteroid %d is not in its catalog",
+        pl->naif - (pl->naif < 50000000 ? 20000000 : 0));
+    else if (pl->nErr == eph::kOErrUnknownBody)
+      sprintf2(S(szWhy), "no file it has loaded holds this body");
+    else
       sprintf2(S(szWhy), "%s", pl->szErr);
     return szWhy;
   }
@@ -2488,6 +2513,24 @@ flag FEphPromStarData(CONST char *sz, char *szName, int cch, real *prMag,
   if (prDist != NULL)
     *prDist = ps.parallax_mas > 0.0 ? 1000.0 / ps.parallax_mas * rPCToAU :
       0.0;
+  return fTrue;
+}
+
+// Where that star is, in degrees of right ascension and declination in the
+// ICRS at 2000.
+flag FEphPromStarPlace(CONST char *sz, real *prRA, real *prDec)
+{
+  prometheia_star ps;
+  prometheia_error err;
+  real yr;
+  int i;
+
+  if (prometheia_star_find(sz, &i, &err) != PROMETHEIA_OK ||
+    prometheia_star_info(i, &ps, &err) != PROMETHEIA_OK)
+    return fFalse;
+  yr = 2000.0 - ps.epoch_jyear;
+  *prDec = ps.dec_deg + ps.pm_dec_mas_yr * yr / 3.6e6;
+  *prRA = ps.ra_deg + ps.pm_ra_mas_yr * yr / 3.6e6 / RCosD(ps.dec_deg);
   return fTrue;
 }
 

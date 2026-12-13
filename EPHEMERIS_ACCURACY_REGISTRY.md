@@ -1942,6 +1942,26 @@ What holds it: the suite's `prometheia` group asks every numbered Object
 Selections body of the Prometheia source and requires 1″ against Swiss,
 with Nessus the one named exception at 10″ citing this entry.
 
+### 4.6 Apparent positions from the Solar System's barycentre — up to 10″ for a planet
+
+**Measured 2026-12-12**, 15 June 1990 12:00 UT, `-h 1 -Yh`:
+
+| | Swiss | Prometheia | either, true positions (`-YT`) |
+|---|---|---|---|
+| Mars | 26Aqu22′57″ | 26Aqu22′48″ | 26Aqu23′15″, the same |
+| Saturn | 21Cap07′51″ | 21Cap07′46″ | 21Cap07′57″, the same |
+| Earth | 24Sag08′21″ | 24Sag08′19″ | 24Sag08′41″, the same |
+
+Stars differ by up to 19″. Heliocentric charts agree to the arcsecond.
+
+The difference is the Sun's bending of light: Prometheia applies it for this
+observer (9.3″ on Mars above, 0.04″ on the same body on 31 May 2020) and
+Swiss does not, the undeflected Prometheia position being Swiss's. The
+barycentre is within about two solar radii of the Sun's centre, often inside
+the Sun, where the formula for light passing at a distance no longer holds
+and there is nobody to say what is seen. Neither is corrected; `-YT` asks
+for true positions, which have no bending and agree.
+
 ## How to add an entry
 
 An entry earns its place by **measurement against something outside this

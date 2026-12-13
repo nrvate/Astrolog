@@ -361,6 +361,7 @@ extern CONST char *SzEphPromVersion(void);
 // (ephprom.cpp): for the shared core, which asks whichever source casts.
 extern flag FEphPromBodyFind(CONST char *sz, int *pnObj);
 extern flag FEphPromBodyName(int nObj, char *sz, int cch);
+extern flag FEphPromStarPlace(CONST char *sz, real *prRA, real *prDec);
 extern flag FEphPromStarData(CONST char *sz, char *szName, int cch,
   real *prMag, real *prDist);
 extern flag FEphPromPhenomena(int ind, real jd, real *prPhase, real *prDiam,
@@ -370,6 +371,7 @@ extern flag FEphPromPhenomena(int ind, real jd, real *prPhase, real *prDiam,
 #define FEphPromBodyFind(sz, pnObj) fFalse
 #define FEphPromBodyName(nObj, sz, cch) fFalse
 #define FEphPromStarData(sz, szName, cch, prMag, prDist) fFalse
+#define FEphPromStarPlace(sz, prRA, prDec) fFalse
 #define FEphPromPhenomena(ind, jd, prPhase, prDiam, prMag) fFalse
 #define cEphSrcPrometheia 0
 #endif

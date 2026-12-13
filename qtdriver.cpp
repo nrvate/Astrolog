@@ -78,6 +78,7 @@
 #include <QtCore/QVector>
 #include <QtCore/QPointer>
 #include <QtCore/QUrl>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QTimer>
 #include <functional>
 #include <QtCore/QEventLoop>
@@ -1118,24 +1119,71 @@ void PrintWarningQt(CONST char *sz, flag fError)
   // Declared below; stopping is the one thing this needs from it.
   if (gs.nAnim > 0)
     neg(gs.nAnim);
+  // Nor with a drawing's wait cursor over the box.
+  flag fCur = QApplication::overrideCursor() != NULL;
+  if (fCur)
+    QApplication::setOverrideCursor(Qt::ArrowCursor);
   QMessageBox::warning(gi.qwind, QString("%1 %2").arg(szAppName)
     .arg(fError ? "Error" : "Warning"), StrSzQt(sz));
+  if (fCur)
+    QApplication::restoreOverrideCursor();
 }
 
 
-// A message about the ephemeris (EphSay(), ephem.cpp). The startup chart is
-// cast before the window exists, so its warning goes to stderr, which a
-// user starting Astrolog from a menu never sees: keep it, and InteractQt()
-// shows it once the window is up.
-static QByteArray baEphNoticeQt;
+// Is a cast or a drawing on the stack, or a box or dialog up? A cast can run
+// the event loop -- waiting for a server or a download, or under a box -- and
+// whatever runs there must not cast or draw over it: the chart's own data is
+// changed while it is cast (CastChart() folds the time zone in, and takes it
+// out again at the end).
+static flag s_fSrvWaitingQt = fFalse;   // A cast is waiting for the server.
+static int s_cNetWaitQt = 0;            // Or for a download (FGetUrlQt()).
 
-void EphNoticeQt(CONST char *sz)
+static flag FCastBusyQt()
 {
-  if (QApplication::instance() != NULL)
+  return s_fSrvWaitingQt || s_cNetWaitQt > 0 || gi.qpaint != NULL ||
+    QApplication::activeModalWidget() != NULL;
+}
+
+
+// A message about the ephemeris (EphSay(), ephem.cpp), which comes from
+// inside a cast: keep it, and show it once the cast and the drawing are
+// done. The startup chart is cast before there is an application at all, so
+// its messages go to stderr too, which a user starting Astrolog from a menu
+// never sees, and InteractQt() shows them once the window is up.
+static QByteArrayList s_rgbaWarnLaterQt;
+static flag s_fWarnLaterQt = fFalse;    // A timer to show them is running.
+
+flag FCastBusyTestQt() { return FCastBusyQt(); }
+
+static void WarnLaterShowQt(int ms)
+{
+  if (s_fWarnLaterQt || s_rgbaWarnLaterQt.isEmpty())
     return;
-  if (!baEphNoticeQt.isEmpty())
-    baEphNoticeQt += "\n\n";
-  baEphNoticeQt += sz;
+  s_fWarnLaterQt = fTrue;
+  QTimer::singleShot(ms, []() {
+    s_fWarnLaterQt = fFalse;
+    if (FCastBusyQt()) {
+      WarnLaterShowQt(100);
+      return;
+    }
+    QByteArray ba = s_rgbaWarnLaterQt.join("\n\n");
+    s_rgbaWarnLaterQt.clear();
+    if (!ba.isEmpty())
+      PrintWarningQt(ba.constData(), fFalse);
+  });
+}
+
+flag FWarnLaterQt(CONST char *sz)
+{
+  flag fApp = QApplication::instance() != NULL;
+
+  if (fApp && FNoPopupQt())
+    return fFalse;
+  if (!s_rgbaWarnLaterQt.contains(QByteArray(sz)))
+    s_rgbaWarnLaterQt.append(QByteArray(sz));
+  if (fApp)
+    WarnLaterShowQt(0);
+  return fApp;
 }
 
 
@@ -2601,14 +2649,26 @@ static void NotifyRedrawQt(void)
 // painter on the image the first one still holds (EPHEMERIS_REVIEW.md C1).
 // So nothing redraws while a cast waits: the redraw is owed, and made the
 // moment the wait ends.
-static flag s_fSrvWaitingQt = fFalse;
 static flag s_fSrvRedrawOwedQt = fFalse;
+
+// Make an owed redraw, if nothing redraws first.
+static void RedrawOwedQt()
+{
+  if (s_fSrvRedrawOwedQt)
+    QTimer::singleShot(0, []() {
+      if (s_fSrvRedrawOwedQt)
+        RedrawQt();
+    });
+}
 
 void RedrawQt()
 {
   if (qi.fNoUpdate || (qi.grfHold & grfHoldRedraw))
     return;
-  if (s_fSrvWaitingQt) {
+  // The same for a redraw asked for while one is being drawn, from a box a
+  // graphic ephemeris's cast put up: it would free the image and the painter
+  // the outer one is using. That one makes it when it is done.
+  if (s_fSrvWaitingQt || gi.qpaint != NULL) {
     s_fSrvRedrawOwedQt = fTrue;
     return;
   }
@@ -2800,6 +2860,7 @@ void RedrawQt()
       gi.qcanvas->update();
     }
     NotifyRedrawQt();
+    RedrawOwedQt();
     return;
   }
 
@@ -2843,6 +2904,7 @@ void RedrawQt()
   if (qi.fChartWindow)
     ResizeWindowToChartQt();
   NotifyRedrawQt();
+  RedrawOwedQt();
 }
 
 
@@ -7224,7 +7286,9 @@ flag FGetUrlQt(CONST char *szUrl, CONST char *szFile)
       [prep, &fCancel]() { fCancel = fTrue; prep->abort(); });
   }
 
+  s_cNetWaitQt++;
   evloop.exec();
+  s_cNetWaitQt--;
   timer.stop();
   if (fNetLog)
     printf("  net: %s  connect+TLS %s  headers %lldms  first byte %lldms  "
@@ -7422,7 +7486,14 @@ static flag FUrlEphSrv(CONST char *szAddr, QUrl *purl, QString *pstrErr)
   if (str.startsWith("ws://", Qt::CaseInsensitive) ||
       str.startsWith("wss://", Qt::CaseInsensitive))
     url = QUrl(str);
-  else
+  else if (str.contains("//") || QRegularExpression("^[A-Za-z]+:/")
+    .match(str).hasMatch()) {
+    // Some other scheme, or one mistyped: "https://host", "wss//host". With
+    // ws:// put in front these parse, as a host called "https" or "wss".
+    *pstrErr = QString("\"%1\" is not an Ephemeris Server address. Enter "
+      "ws://host:port, wss://host or just host:port.").arg(str);
+    return fFalse;
+  } else
     // A bare host[:port]. The scheme prefix makes QUrl parse the host,
     // the port and IPv6 brackets alike, and means the port default below
     // applies to it exactly as to a ws:// spelling without one.
@@ -7480,6 +7551,7 @@ static int MsEphSrvRetry(int ms)
 // refusal, version mismatch, a bad frame, a dropped connection.
 
 static void SrvWaitWakeQt();
+static void SrvMissSaidQt();
 
 // Let a socket go: its signals disconnected first, so nothing it still
 // emits on its way out reaches handlers that now mean another socket
@@ -7509,6 +7581,7 @@ static void EphSrvDropped(CONST QString &strErr)
                            // re-reads them from its own WELCOME.
   if (!strErr.isEmpty() && !esrv.fTerminal)
     esrv.strErr = strErr;
+  SrvMissSaidQt();
   if (esrv.fTerminal)
     return;   // Refused for good; the text above says why. No retry.
   // mpReq is deliberately kept: every request in flight is re-sent
@@ -7541,6 +7614,8 @@ static void WindowFailedQt(uint32_t dwReq, CONST char *szErr);
 static void ClearWindowsSrvQt();
 static void ForgetMissedCastSrvQt();
 static flag FSrvObjQuietQt(int obj);
+static flag FSrvCastMissedQt();
+static QByteArray BaSrvCastErrQt();
 extern flag s_fSrvStarQt;
 static void ClearSettledWindowsSrvQt();
 static void SrvWelcomedQt();
@@ -8237,6 +8312,12 @@ static flag FSubmitTransQt(CONST EPHQUERY *pq)
         iMax = pq->rgobj[iQ];
     SrvPrefetchQt((pq->rJD - 2415020.0) / 36525.0, oEar, iMax, pq);
   }
+  // No connection: nothing was attempted, and the chain says why, once,
+  // along with what answered instead.
+  if (FSrvCastMissedQt()) {
+    SetEphSubmitWhy(BaSrvCastErrQt().constData());
+    return fFalse;
+  }
   return fTrue;
 }
 
@@ -8928,11 +9009,18 @@ static flag FSrvWaitQt(CONST std::function<flag()> &fDone, int msMax)
 {
   QEventLoop evloop;   // Not "loop": astrolog.h defines that.
   QTimer tim;
+  QTimer timCur;
   QEventLoop *ploopSav = s_ploopSrvWaitQt;
-  flag fWaitingSav = s_fSrvWaitingQt;
+  flag fWaitingSav = s_fSrvWaitingQt, fCur = fFalse;
 
   if (fDone() || QCoreApplication::instance() == NULL || msMax <= 0)
     return fDone();
+  // A wait long enough to notice looks like one.
+  timCur.setSingleShot(fTrue);
+  QObject::connect(&timCur, &QTimer::timeout, &evloop, [&fCur]() {
+    fCur = FWaitCursorQt(fTrue);
+  });
+  timCur.start(300);
   tim.setSingleShot(fTrue);
   QObject::connect(&tim, &QTimer::timeout, &evloop, &QEventLoop::quit);
   s_ploopSrvWaitQt = &evloop;
@@ -8940,17 +9028,17 @@ static flag FSrvWaitQt(CONST std::function<flag()> &fDone, int msMax)
   tim.start(msMax);
   while (!fDone() && tim.isActive())
     evloop.exec(QEventLoop::ExcludeUserInputEvents);
+  timCur.stop();
+  if (fCur)
+    FWaitCursorQt(fFalse);
   s_ploopSrvWaitQt = ploopSav;
   s_fSrvWaitingQt = fWaitingSav;
   // An owed redraw is made only if nothing redraws first: the caller that
   // cast usually redraws right after (an animation tick always does), and
   // paying it regardless cast the chart again outside the tick -- an
   // exact one-row request every few frames, measured.
-  if (!s_fSrvWaitingQt && s_fSrvRedrawOwedQt)
-    QTimer::singleShot(0, []() {
-      if (s_fSrvRedrawOwedQt && !s_fSrvWaitingQt)
-        RedrawQt();
-    });
+  if (!s_fSrvWaitingQt)
+    RedrawOwedQt();
   return fDone();
 }
 
@@ -8960,6 +9048,8 @@ static flag FSrvWaitQt(CONST std::function<flag()> &fDone, int msMax)
 // at 0 Aries until the user happens to do something (EPHEMERIS_REVIEW.md
 // C3).
 static flag s_fSrvCastMissedQt = fFalse;
+static flag s_fSrvMissMuteQt = fFalse;  // And nothing was said about it, as
+                                        // the connection was still being made.
 
 // Whether the object FSrvPlanetQt() is about to answer is a FIXED STAR.
 // A star row is the entry point's own six and carries no is.rSid: the
@@ -8994,12 +9084,14 @@ static flag FSrvObjQuietQt(int obj)
 // carries the earlier id.
 static void ForgetMissedCastSrvQt()
 {
-  s_fSrvCastMissedQt = fFalse;
+  s_fSrvCastMissedQt = s_fSrvMissMuteQt = fFalse;
 }
 
 static void SrvRecastMissedQt()
 {
-  if (s_fSrvWaitingQt || s_fAnimTickQt) {
+  // Not over another cast, nor under a box or dialog, which one may have put
+  // up: it would copy a chart whose time zone is folded in, and shift it.
+  if (FCastBusyQt() || s_fAnimTickQt) {
     QTimer::singleShot(200, []() { SrvRecastMissedQt(); });
     return;
   }
@@ -9013,8 +9105,37 @@ static void SrvWelcomedQt()
 {
   if (!s_fSrvCastMissedQt || QCoreApplication::instance() == NULL)
     return;
-  s_fSrvCastMissedQt = fFalse;
+  s_fSrvCastMissedQt = s_fSrvMissMuteQt = fFalse;
+  is.fNoEphFile = fFalse;   // So losing the server again is said again.
   QTimer::singleShot(0, []() { SrvRecastMissedQt(); });
+}
+
+// The connection a cast was made too early for has failed -- the startup
+// chart's, or one a server took too long over. Nothing was said then, as the
+// WELCOME would have recast it, so cast it again now: the chain answers or
+// says why not.
+static void SrvMissSaidQt()
+{
+  if (!s_fSrvMissMuteQt || QCoreApplication::instance() == NULL)
+    return;
+  s_fSrvMissMuteQt = fFalse;
+  QTimer::singleShot(0, []() { SrvRecastMissedQt(); });
+}
+
+// For the suite: a chart cast before there was an application, which it is
+// too late to make one of.
+void MissCastSrvTestQt() { s_fSrvCastMissedQt = s_fSrvMissMuteQt = fTrue; }
+
+// Did the last prefetch find no connection to ask on, and why not?
+static flag FSrvCastMissedQt()
+{
+  return s_plan.fPrefetched && s_fSrvCastMissedQt && !s_plan.baErr.isEmpty();
+}
+
+static QByteArray BaSrvCastErrQt()
+{
+  // Without its full stop: the chain puts this inside a sentence.
+  return s_plan.baErr.endsWith('.') ? s_plan.baErr.chopped(1) : s_plan.baErr;
 }
 
 // Every cast's generation: the once-per-cast warning is once per this.
@@ -9068,7 +9189,11 @@ void SrvPrefetchQt(real t, int objCentCalc, int imax, CONST EPHQUERY *pqSrv)
   // (FSrvPlanetQt).
   if (s_fSrvWaitingQt)
     return;
+  // First, for dropping the old connection clears the plan made below.
+  if (QCoreApplication::instance() != NULL)
+    EphSrvSettingsQt();
   s_nSrvCastGenQt++;
+  s_fSrvMissMuteQt = fFalse;
   for (i = 0; i < objMax; i++) {
     s_plan.rgent[i].pwin = NULL;
     s_plan.rgent[i].iObj = 0;
@@ -9083,10 +9208,9 @@ void SrvPrefetchQt(real t, int objCentCalc, int imax, CONST EPHQUERY *pqSrv)
     // made yet (Qt needs its application first). BeginQt() connects, and
     // the WELCOME casts this chart again.
     s_plan.baErr = "the Ephemeris Server is not connected yet";
-    s_fSrvCastMissedQt = fTrue;
+    s_fSrvCastMissedQt = s_fSrvMissMuteQt = fTrue;
     return;
   }
-  EphSrvSettingsQt();
   if (esrv.est != esWelcomed) {
     // Casting on the backend with the connector down begins the background
     // connect, so selecting the server mid-session brings it up the way
@@ -9099,8 +9223,10 @@ void SrvPrefetchQt(real t, int objCentCalc, int imax, CONST EPHQUERY *pqSrv)
       FSrvWaitQt([]() -> flag { return esrv.est != esConnecting; },
         s_msSrvWaitQt);
     if (esrv.est != esWelcomed) {
-      s_plan.baErr = "the Ephemeris Server is not connected";
+      s_plan.baErr = esrv.strErr.isEmpty() ? QByteArray("the Ephemeris "
+        "Server is not connected") : esrv.strErr.toLocal8Bit();
       s_fSrvCastMissedQt = fTrue;
+      s_fSrvMissMuteQt = esrv.est == esConnecting;
       return;
     }
   }
@@ -9373,13 +9499,10 @@ void SrvPrefetchQt(real t, int objCentCalc, int imax, CONST EPHQUERY *pqSrv)
 static int s_cSrvWarnQt = 0;
 static char s_szSrvWarnQt[cchSzMax];
 
-#define msEphSrvWarnGap 30000   // At most one warning box this often.
-
 static void SrvWarnOnceQt(real jd, CONST char *szWhy)
 {
   static real rJd = rInvalid;    // The cast the once-per-cast warning was
   static int nGen = -1;          // raised for: its generation and instant.
-  static QElapsedTimer timShown;
 
   // The startup chart says nothing: it is cast before any QApplication
   // exists, so no socket can be made, every object fails, and
@@ -9401,17 +9524,11 @@ static void SrvWarnOnceQt(real jd, CONST char *szWhy)
     return;
   rJd = jd; nGen = s_nSrvCastGenQt;
   s_cSrvWarnQt++;
-  sprintf2(S(s_szSrvWarnQt), "%s; objects served by the Ephemeris Server "
-    "fail this cast.", szWhy);
+  sprintf2(S(s_szSrvWarnQt), "%s", szWhy);
   s_szSrvWarnQt[0] = ChCap(s_szSrvWarnQt[0]);
-  // The box is a modal and every chart that casts many instants -- an
-  // ephemeris listing, a transit search -- is many casts: one box per
-  // stretch of time, the rest counted and kept for the status line. No
-  // latch (lesson 3): the next cast after the gap says it again.
-  if (timShown.isValid() && timShown.elapsed() < msEphSrvWarnGap)
-    return;
-  timShown.start();
-  PrintWarning(s_szSrvWarnQt);
+  // The chain shows it (EphNoticeCast(), ephem.cpp), with what answered
+  // instead, and not again on every instant of an ephemeris listing.
+  SetEphSubmitWarn(s_szSrvWarnQt);
 }
 
 // Which body a per-object message is about. The plan is indexed by
@@ -9932,10 +10049,7 @@ void InteractQt()
   ShutdownQt();
   exit(nT);
 #endif
-  if (!baEphNoticeQt.isEmpty())
-    QTimer::singleShot(0, gi.qwind, []() {
-      PrintWarningQt(baEphNoticeQt.constData(), fFalse);
-    });
+  WarnLaterShowQt(0);
   gi.qapp->exec();
   qi.fReady = false;
 }

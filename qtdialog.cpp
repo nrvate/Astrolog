@@ -5042,9 +5042,18 @@ void ShowAboutDialogQt()
   }
 #endif
   playout->addSpacing(8);
+  // The credits scroll, for with a large menu font they are taller than the
+  // screen; PrepareDialogQt() gives them their whole size where it fits.
+  QScrollArea *psa = new QScrollArea();
+  QWidget *pwBody = new QWidget();
+  QVBoxLayout *playoutBody = new QVBoxLayout(pwBody);
+  playoutBody->setContentsMargins(0, 0, 0, 0);
+  psa->setFrameShape(QFrame::NoFrame);
+  psa->setWidget(pwBody);
+  psa->setWidgetResizable(true);
   for (i = 0; i < (int)(sizeof(rgszAboutQt)/sizeof(char *)); i++) {
     if (!*rgszAboutQt[i]) {
-      playout->addSpacing(6);
+      playoutBody->addSpacing(6);
       continue;
     }
     QLabel *plabel = new QLabel(rgszAboutQt[i]);
@@ -5052,8 +5061,9 @@ void ShowAboutDialogQt()
     plabel->setTextFormat(Qt::PlainText);
     plabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
     plabel->setOpenExternalLinks(true);
-    playout->addWidget(plabel);
+    playoutBody->addWidget(plabel);
   }
+  playout->addWidget(psa);
   playout->addSpacing(8);
   QDialogButtonBox *pbuttons = new QDialogButtonBox(QDialogButtonBox::Ok);
   // The id every resource dialog's OK carries as its object name (the
@@ -6665,7 +6675,7 @@ static QString StrBodyErrorQt(CONST QString &str)
 {
   if (str.trimmed().isEmpty())
     return "An object definition is empty.";
-  return QString("No body is known as \"%1\". Enter a name, a designation "
+  return QString("No body in the installed catalog is called \"%1\". Enter a name, a designation "
     "such as \"2010 KZ39\", or an asteroid's number.").arg(str.trimmed());
 }
 

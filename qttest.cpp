@@ -198,6 +198,8 @@ extern uint32_t DwReqEphSrvTestQt();
 extern flag FErrEphSrvTestQt(char *, int);
 extern flag FUrlEphSrvTestQt(CONST char *, char *, int);
 extern int NCastWarnSrvTestQt();
+extern void MissCastSrvTestQt();
+extern flag FCastBusyTestQt();
 extern int CReqSentEphSrvTestQt();
 extern int CWinSrvTestQt();
 extern CONST char *SzWarnSrvTestQt();
@@ -9021,7 +9023,9 @@ static void TestBodyNamesQt()
     {"2010 KZ39", 50525165, 0, 0}, {"2010 KZ39 nH", 50525165, 1, 1},
     {"Eros", 433, 0, 0}, {"eros s", 433, 2, 0}, {"433 Eros", 433, 0, 0},
     {"433n", 433, 1, 0}, {"50525165", 50525165, 0, 0},
-    {"2010 SN", 2010, 0, 10}, {"1203 Nanna", 1203, 0, 0}};
+    {"2010 SN", 2010, 0, 10}, {"1203 Nanna", 1203, 0, 0},
+    {"O'Connor", 8357, 0, 0}, {"L'Aquila", 7499, 0, 0},
+    {"2387 Xi'an", 2387, 0, 0}, {"Bec-Borsenberger", 7333, 0, 0}};
   for (i = 0; i < (int)(sizeof(rg)/sizeof(*rg)); i++) {
     f = FObjDefParse(rg[i].sz, &od);
     Check(f && od.nTyp == 1 && od.nObj == rg[i].nObj &&
@@ -9030,6 +9034,54 @@ static void TestBodyNamesQt()
       rg[i].sz, rg[i].nObj, rg[i].nPnt, rg[i].nFlg, od.nTyp, od.nObj,
       od.nPnt, od.nFlg);
   }
+
+  // Every name in the list that ships, alone and as Lookup Names writes it.
+  // Alone, a name that is one of Astrolog's own objects' stays that.
+  {
+    char szPath[cchSzMax], szLine[cchSzLine], szName[cchSzMax], szBad[80] = "";
+    int cName = 0, cBad = 0, cOwn = 0, n, iWay;
+    FILE *file = FEphPromFindFile("astrolog-bodies-mainbelt.txt", S(szPath)) ?
+      fopen(szPath, "r") : NULL;
+
+    while (file != NULL && fgets(szLine, sizeof(szLine), file) != NULL) {
+      QString str = QString::fromLatin1(szLine).mid(15, 19).trimmed();
+      n = QString::fromLatin1(szLine).mid(7, 8).trimmed().toInt();
+      if (n <= 0 || str.isEmpty() || str.startsWith('('))
+        continue;
+      cName++;
+      for (iWay = 0; iWay < 2; iWay++) {
+        sprintf2(S(szName), "%s", (iWay ? str : QString::number(n) + " " +
+          str).toLatin1().constData());
+        if (iWay && NParseSz(szName, pmObject) >= 0) {
+          cOwn++;
+          continue;
+        }
+        if (!FObjDefParse(szName, &od) || od.nTyp != 1 || od.nObj != n ||
+          od.nPnt != 0 || od.nFlg != 0) {
+          if (cBad++ < 3)
+            sprintf2(SO(szBad + CchSz(szBad), szBad), " \"%s\"", szName);
+        }
+      }
+    }
+    if (file != NULL)
+      fclose(file);
+    Check(cName > 5000 && cBad == 0, "all %d names that ship mean their own "
+      "bodies (%d do not:%s)", cName, cBad, szBad);
+    printf("  %d of the names are also Astrolog's own objects'\n", cOwn);
+  }
+
+  // The name of a custom slot is the body, not the slot, which may hold
+  // something else and, named by another slot, has no position.
+  for (i = custLo; i <= custHi; i++)
+    if (rgTypSwissDef[i - custLo] == 1) {
+      flag fDef = FObjDefParse(szObjName[i], &od);
+      if (!fDef || od.nTyp != 1 || od.nObj != rgObjSwissDef[i - custLo])
+        Check(fFalse, "\"%s\" is asteroid %d (typ %d obj %d)", szObjName[i],
+          rgObjSwissDef[i - custLo], od.nTyp, od.nObj);
+    }
+  Check(FObjDefParse("Sedna", &od) && od.nTyp == 1 && od.nObj == 90377,
+    "\"Sedna\" is the asteroid, not the slot of that name (typ %d obj %d)",
+    od.nTyp, od.nObj);
 
   // -Yeb, and the name it gives: a body with no .se1 file has one too.
   struct { CONST char *sz; int nObj; CONST char *szName; } rgY[] = {
@@ -11039,7 +11091,11 @@ static void TestDialogQuirksQt()
       od.nTyp = 2; od.nObj = i; od.nPnt = od.nFlg = 0;
       SzObjDefFormat(S(szT), &od);
       c++;
-      if (!FObjDefParse(szT, &od2) || od2.nTyp != 2 || od2.nObj != i) {
+      // A custom slot's name is the body it stands for, as a slot naming
+      // another slot has no position.
+      if (!FObjDefParse(szT, &od2) ||
+        od2.nTyp != (FCust(i) ? rgTypSwissDef[i - custLo] : 2) ||
+        od2.nObj != (FCust(i) ? rgObjSwissDef[i - custLo] : i)) {
         cBad++;
         printf("    %s -> %d/%d for %s\n", szT, od2.nTyp, od2.nObj,
           szObjName[i]);
@@ -15274,6 +15330,49 @@ static void TestNumericOracleQt()
       Check(cGap >= 5 && cBadGap == 0,
         "and consecutive ones are a synodic month apart (%d gaps, %d "
         "outside 29.53 +/- 0.5 days)", cGap, cBadGap);
+    }
+
+    // ---- Leg 13a: the lunar nodes have no latitude events ----
+    // They lie on the ecliptic, so what latitude a source gives them is
+    // rounding: a True Node year listed a thousand changes of its sign.
+    {
+      Borrow bList(us.fListAuto, fTrue), bRet(is.fReturn, fFalse);
+      Borrow bMonth(us.fInDayMonth, fTrue), bYear(us.fInDayYear, fFalse);
+      Borrow bDiv(us.nDivision, 48), bAsp(us.nAsp, 0);
+      Borrow bSign(us.fIgnoreSign, fTrue), bDir(us.fIgnoreDir, fTrue);
+      Borrow bDalt(us.fIgnoreDiralt, fFalse), bDlen(us.fIgnoreDirlen, fTrue);
+      Borrow bAlt0(us.fIgnoreAlt0, fFalse);
+      Borrow bTrue(us.fTrueNode, fTrue);
+      CI ciMainSav2 = ciMain;
+      ChartListPinQt pinList;
+      char szTmpDay[cchSzMax];
+      FILE *fileDaySav = is.S, *fileDay;
+      int rgc[2], iLeg, j;
+
+      SzScratchPathQt(S(szTmpDay), "indaynode", ".txt");
+      for (iLeg = 0; iLeg < 2; iLeg++) {
+        EphSelBorrow ebNode("prometheia,swiss");
+        OraclePinUtQt(2020, 1, 1, 0.0);
+        ciMain = ciCore;
+        CastChart(1);
+        for (j = 0; j <= cObj; j++)
+          ignore[j] = ignore2[j] = !(j == (iLeg ? oMoo : oNod));
+        is.cci = 0;
+        fileDay = fopen(szTmpDay, "w");
+        if (fileDay != NULL)
+          is.S = fileDay;
+        ChartInDaySearch(fFalse);
+        is.S = fileDaySav;
+        if (fileDay != NULL) {
+          fclose(fileDay);
+          remove(szTmpDay);
+        }
+        rgc[iLeg] = is.cci;
+      }
+      pinList.Restore();
+      ciMain = ciMainSav2;
+      Check(rgc[0] == 0 && rgc[1] >= 3, "a month of latitude events has none "
+        "of the True Node (%d), and the Moon's (%d)", rgc[0], rgc[1]);
     }
 
     // ---- Leg 14: a transit really transits ----
@@ -20040,6 +20139,10 @@ static void TestEphSrvQt()
     FEqSz(sz, "wss://secure.example.com:443"), "and wss, on HTTPS's port "
     "when none is given");
   Check(!FUrlEphSrvTestQt(":", S(sz)), "a hostless spelling is refused");
+  for (CONST char *szBad : {"http://example.com:80/x", "https://example.com",
+    "wss//host", "ws:/host"})
+    Check(!FUrlEphSrvTestQt(szBad, S(sz)), "\"%s\" is refused, not read as "
+      "a host of that name", szBad);
 
   // Protocol round trips, straight against ephproto.h. The codec has its own
   // conformance test against the fixtures (ephsrv/ephproto_test.cpp); what
@@ -22202,6 +22305,10 @@ static void TestPrometheiaQt()
         FCloneSz("HR 5984", &szStarCustom[1]);
         SwissComputeStars(0.0, fTrue);
         rMag = rStarBrightDef[1];
+        FCloneSz("Zqxwv", &szStarCustom[1]);
+        SwissComputeStars(0.0, fTrue);
+        Check(rStarBrightDef[1] == rStarNot, "a star nobody knows has no "
+          "magnitude, the last one's least of all (%.2f)", rStarBrightDef[1]);
         FCloneSz("M42", &szStarCustom[1]);
         SwissComputeStars(0.0, fTrue);
         Check(RAbs(rMag - 2.62) < 0.1 && rStarBrightDef[1] == rStarNot,
@@ -22210,6 +22317,34 @@ static void TestPrometheiaQt()
         FCloneSz(baStar.isEmpty() ? NULL : baStar.constData(),
           &szStarCustom[1]);
         SwissComputeStars(0.0, fTrue);
+        // Names the two catalogs give to different stars: one star, with
+        // its own brightness, from either source.
+        {
+          static CONST char *rgszTwo[] = {"Marfak", "Deneb Kaitos", "Hydor",
+            "Kurhah", "Ukdah", "Sadalbari", "Rutilicus"};
+          int cTwo = 0, iTwo, iEng;
+          real rgPos[2][2];
+          flag fIgnSav = ignore[starLo];
+
+          ignore[starLo] = fFalse;
+          for (iTwo = 0; iTwo < 7; iTwo++) {
+            FCloneSz(rgszTwo[iTwo], &szStarCustom[1]);
+            for (iEng = 0; iEng < 2; iEng++) {
+              EphSelBorrow ebTwo(iEng ? "prometheia,swiss" : "swiss");
+              SwissComputeStars(is.T, fFalse);
+              rgPos[iEng][0] = planet[starLo];
+              rgPos[iEng][1] = planetalt[starLo];
+            }
+            if (rgPos[0][1] != 0.0 && RSepArcsecQt(rgPos[0][0], rgPos[0][1],
+              rgPos[1][0], rgPos[1][1]) < 5.0)
+              cTwo++;
+          }
+          ignore[starLo] = fIgnSav;
+          Check(cTwo == 7, "a name two catalogs give to two stars is one "
+            "star whichever answers (%d of 7)", cTwo);
+          FCloneSz(baStar.isEmpty() ? NULL : baStar.constData(),
+            &szStarCustom[1]);
+        }
         char szStarT[cchSzMax];
         sprintf2(S(szStarT), "%s", "HR 5984");
         Check(SwissTestStar(szStarT) && FEqSz(szStarT, "Acrab"),
@@ -22914,8 +23049,11 @@ static void TestPrometheiaCastQt()
       // vector the chart subtracts, distance 0 put it anywhere.
       rD = RSepArcsecQt(snS.rgobj[iM31], snS.rgalt[iM31], snP.rgobj[iM31],
         snP.rgalt[iM31]);
-      Check(rD < 5.0 && snS.rgalt[iM31] != 0.0, "%s: Andromeda within 5\" of "
-        "Swiss (%.3f\")", szScen, rD);
+      r = RLength3(snP.rgpt[iM31].x, snP.rgpt[iM31].y, snP.rgpt[iM31].z) /
+        RLength3(snS.rgpt[iM31].x, snS.rgpt[iM31].y, snS.rgpt[iM31].z);
+      Check(rD < 5.0 && snS.rgalt[iM31] != 0.0 && RAbs(r - 1.0) < 1e-3,
+        "%s: Andromeda within 5\" of Swiss (%.3f\"), and as far (%.6f)",
+        szScen, rD, r);
       // Every body was answered by this source: with nothing behind it, one
       // it does not answer reads 0Ari00, which the separations below catch
       // unless both sides read it.
@@ -23072,9 +23210,93 @@ static void TestPrometheiaFilesQt()
       != NULL, "a catalog replaced on disk is opened again (\"%.120s\")",
       SzEphPromWarn());
     EphPromSetParam(epPromCatalog, "");
+
+    // And one that was damaged, or not there, when the engine opened.
+    strCat = dir.filePath("astrolog-bodies.epm");
+    QFile::copy(strBad, strCat);
+    QFile::remove(strAuto);
+    FCloneSz(dir.path().toLocal8Bit().constData(), &us.rgszPath[1]);
+    EphPromSetParam(epPromCatalog, "later.epm");
+    FEphPromStart(S(szWhy));
+    Check(strstr(SzEphPromWarn(), "was not found") != NULL, "a catalog that "
+      "is not there yet (\"%.120s\")", SzEphPromWarn());
+    QFile::copy(strEphem + "/astrolog-bodies.epm", dir.filePath("later.epm"));
+    QThread::msleep(1100);
+    Check(FEphPromStart(S(szWhy)) && *SzEphPromWarn() == chNull, "is opened "
+      "when it is (\"%.120s\")", SzEphPromWarn());
+    QFile::remove(dir.filePath("later.epm"));
+    EphPromSetParam(epPromCatalog, "");
+    FCloneSz(baPath2.constData(), &us.rgszPath[1]);
   }
   EphPromStop();
+
+  // A chain of this source alone, without its files. Its stars come from
+  // sefstars.txt all the same, which is not "positions from Swiss instead".
+  {
+    EphSelBorrow ebOnly("prometheia");
+    char szCap[cchSzLine], szStar[cchSzMax] = "Sirius";
+
+    EphPromSetParam(epPromEphemeris, "/no/such/file");
+    EphQueryInit(&eq, jd);
+    FEphQueryAdd(&eq, starLo, 0, 0, szStar);
+    szCap[0] = chNull;
+    SetWarningCapture(S(szCap));
+    FEphSubmitSide(&eq);
+    SetWarningCapture(NULL, 0);
+    Check(eq.rgisrc[0] == IEphSrcFromKey("swiss") && strstr(szCap,
+      "instead") == NULL, "a star from sefstars.txt does not say the planets "
+      "come from Swiss (\"%.120s\")", szCap);
+    EphPromSetParam(epPromEphemeris, "");
+    EphPromStop();
+  }
 #endif
+}
+
+// The JPL source where its file does not reach, which the file that ships
+// makes most of history: the Swiss files answer, for stars and the
+// barycentre too, where Swiss itself gives up or turns to Moshier.
+static void TestJplOutsideQt()
+{
+  EPHQUERY eq;
+  char szPath[cchSzMax];
+  real rgr[2][2][6];
+  int i, rgisrc[1];
+  Borrow bCent(us.objCenter, (int)oEar);
+  Borrow bBary(us.fBarycenter, fFalse);
+  QByteArray baJpl(SzSet(us.rgszEphParam[epJplFile]));
+
+  Group("JPL outside its file");
+  FEphParamSet(epJplFile, "linux_p1900p2100.441");
+  for (i = 0; i < 2; i++) {
+    EphSelBorrow eb(i ? "jpl" : "swiss");
+
+    is.fSwissPathSet = fFalse;
+    rgisrc[0] = IEphSrcFromKey(i ? "jpl" : "swiss");
+    us.objCenter = oEar; us.fBarycenter = fFalse;
+    EphQueryInit(&eq, 2396923.0);            // 1850
+    sprintf2(S(szPath), "Sirius");
+    FEphQueryAdd(&eq, starLo, 0, 0, szPath);
+    FEphSubmitChain(&eq, rgisrc, 1);
+    ClearB((pbyte)rgr[i], sizeof(rgr[i]));
+    FEphReadRaw(&eq, starLo, rgr[i][0]);
+    us.objCenter = oSun; us.fBarycenter = fTrue;
+    EphQueryInit(&eq, 2396923.0);
+    FEphQueryAdd(&eq, oSun, 0, oSun, NULL);
+    FEphSubmitChain(&eq, rgisrc, 1);
+    FEphRead(&eq, oSun, &rgr[i][1][0], &rgr[i][1][1], &rgr[i][1][2],
+      &rgr[i][1][3], &rgr[i][1][4], &rgr[i][1][5]);
+    if (i)
+      Check(FSwissFindFile("linux_p1900p2100.441", S(szPath)),
+        "the JPL file that ships is found");
+  }
+  Check(rgr[0][0][1] != 0.0 && RAbs(rgr[0][0][0] - rgr[1][0][0]) < 1e-3 &&
+    RAbs(rgr[0][0][1] - rgr[1][0][1]) < 1e-3, "Sirius in 1850 is where the "
+    "Swiss files have it (%.4f, %.4f)", rgr[0][0][0], rgr[1][0][0]);
+  Check(rgr[0][1][1] != 0.0 && RAbs(rgr[0][1][0] - rgr[1][1][0]) < 1e-4,
+    "and the Sun from the barycentre (%.5f, %.5f)", rgr[0][1][0],
+    rgr[1][1][0]);
+  FEphParamSet(epJplFile, baJpl.constData());
+  is.fSwissPathSet = fFalse;
 }
 
 static void TestEphSrvLiveQt()
@@ -23240,6 +23462,54 @@ static void TestEphSrvLiveQt()
     Check(NEphSrvStateTestQt() == 2, "and the right one connects within the "
       "cast, without waiting out the wrong one's retry (state %d, retry %d "
       "ms)", NEphSrvStateTestQt(), NRetryEphSrvTestQt());
+    // Alone, so nothing else can have answered.
+    {
+      EphSelBorrow ebAlone("server");
+      char szCap[cchSzLine] = "";
+      real rSun;
+
+      FEphParamSet(epServerUrl, "127.0.0.1:1");
+      SetWarningCapture(S(szCap));
+      CastChart(0);
+      SetWarningCapture(NULL, 0);
+      Check(strstr(szCap, "127.0.0.1:1") != NULL && strstr(szCap,
+        "refused") != NULL && strstr(szCap, "0Ari00'00\"") != NULL &&
+        strstr(szCap, "; ") == NULL, "a server that is not there is one "
+        "message, with its address and the reason (\"%s\")", szCap);
+      FEphParamSet(epServerUrl, baGood.constData());
+      CastChart(0);
+      rSun = planet[oSun];
+      EphSourceSet("swiss");
+      CastChart(0);
+      Check(MinDistance(rSun, planet[oSun]) < 0.001, "and the cast that "
+        "connects is answered (Sun %.4f, %.4f)", rSun, planet[oSun]);
+    }
+    // A chart cast before its connection was made, which then fails: the
+    // startup chart with no server there. It is cast again, to say so.
+    {
+      EphSelBorrow ebAlone("server");
+      int cRecast = CRecastSrvTestQt();
+
+      EphSrvFinalizeQt();
+      is.fNoEphFile = fFalse;
+      FEphParamSet(epServerUrl, "127.0.0.1:1");
+      EphSrvStartupQt();
+      MissCastSrvTestQt();
+      ClearPopupSuppressedTestQt();
+      QElapsedTimer tim;
+      tim.start();
+      while (CRecastSrvTestQt() == cRecast && tim.elapsed() < 5000)
+        QApplication::processEvents(QEventLoop::AllEvents, 20);
+      Check(CRecastSrvTestQt() == cRecast + 1 &&
+        strstr(SzPopupSuppressedTestQt(), "refused") != NULL, "a startup "
+        "chart whose server is not there says so (%d recasts, \"%s\")",
+        CRecastSrvTestQt() - cRecast, SzPopupSuppressedTestQt());
+      EphSrvFinalizeQt();
+      FEphParamSet(epServerUrl, baGood.constData());
+    }
+    EphSourceSet("server,swiss");
+    CastChart(0);
+    Check(FWaitEstQt(2, 10000), "and back to the server");
   }
   SetBackoffEphSrvTestQt(100);   // Hurry the ladder for the drop below.
 
@@ -23883,26 +24153,47 @@ static void TestEphSrvLiveQt()
   Check(FWaitEstQt(0, 5000), "the backend sees the server go");
   OraclePinUtQt(1990, 6, 17, 12.0);
   ciCore.lon = 122.3; ciCore.lat = 47.6;
-  cWarn = NCastWarnSrvTestQt();
-  CastChart(0);
-  Check(NCastWarnSrvTestQt() == cWarn + 1,
-    "a cast with the server gone fails soft with one warning");
+  {
+    char szCap[cchSzLine] = "";
+    SetWarningCapture(S(szCap));
+    CastChart(0);
+    SetWarningCapture(NULL, 0);
+    Check(strstr(szCap, "Ephemeris Server could not be used") != NULL &&
+      strstr(szCap, "Swiss Ephemeris files instead") != NULL &&
+      strstr(szCap, "; ") == NULL, "a cast with the server gone is answered "
+      "by the next source, and says so (\"%s\")", szCap);
+    szCap[0] = chNull;
+    SetWarningCapture(S(szCap));
+    CastChart(0);
+    SetWarningCapture(NULL, 0);
+    Check(szCap[0] == chNull, "once (\"%s\")", szCap);
+  }
   Check(is.fNoEphFile == fNoEphFileSav, "and sets no fNoEphFile latch");
-  // Once per cast, not once per instant: the same chart cast again is a
-  // second cast, and says so (EPHEMERIS_REVIEW.md C8).
-  CastChart(0);
-  Check(NCastWarnSrvTestQt() == cWarn + 2, "the same chart cast again warns "
-    "again (%d)", NCastWarnSrvTestQt() - cWarn);
   cReq = CRecastSrvTestQt();
   baLog.clear();
-  proc.start(strBin, rgstrArgs);
-  Check(FWaitPromdQt(&proc, &baLog, 10000), "the server restarted");
-  Check(FWaitEstQt(2, 15000), "the backend reconnected on its ladder");
   // The chart that failed for want of the server is cast again by the
   // WELCOME, not left at 0 Aries until the user does something
-  // (EPHEMERIS_REVIEW.md C3).
+  // (EPHEMERIS_REVIEW.md C3). But not into the middle of a drawing, which a
+  // box can hold open.
   {
     QElapsedTimer tim;
+    QImage im(8, 8, QImage::Format_RGB32);
+    QPainter paint(&im);
+    QImage *pqim = gi.qim;
+
+    gi.qpaint = &paint;
+    Check(FCastBusyTestQt(), "a drawing in progress is seen as one");
+    proc.start(strBin, rgstrArgs);
+    Check(FWaitPromdQt(&proc, &baLog, 10000), "the server restarted");
+    Check(FWaitEstQt(2, 15000), "the backend reconnected on its ladder");
+    tim.start();
+    while (tim.elapsed() < 500)
+      QApplication::processEvents(QEventLoop::AllEvents, 20);
+    RedrawQt();
+    Check(CRecastSrvTestQt() == cReq && gi.qpaint == &paint &&
+      gi.qim == pqim, "nothing casts or draws into the middle of a drawing "
+      "(%d recasts)", CRecastSrvTestQt() - cReq);
+    gi.qpaint = NULL;
     tim.start();
     while (CRecastSrvTestQt() == cReq && tim.elapsed() < 3000)
       QApplication::processEvents(QEventLoop::AllEvents, 20);
@@ -24380,7 +24671,7 @@ static void TestEphNoticeQt()
     ignore[custLo] = fFalse;
     sz = SzEphCastSaysQt(1990);
     Check(strstr(sz, "No ephemeris source could compute") != NULL &&
-      strstr(sz, "20987654") != NULL && strstr(sz, "It reads") != NULL,
+      strstr(sz, "asteroid 987654 is not in its catalog") != NULL && strstr(sz, "It reads") != NULL,
       "one body no source has is named, with the engine's reason (\"%s\")",
       sz);
     sz = SzEphCastSaysQt(1991);
@@ -26455,6 +26746,7 @@ static CONST QTTESTENTRY rgqttestQt[] = {
   {"prometheia",           TestPrometheiaQt},
   {"prometheia-casts",     TestPrometheiaCastQt},
   {"prometheia-files",     TestPrometheiaFilesQt},
+  {"jpl-outside",          TestJplOutsideQt},
   {"chart-list",           TestChartListFilterQt},
   {"info-time",            TestChartInfoTimeQt},
   {"info-coord",           TestChartInfoCoordQt},
