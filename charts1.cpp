@@ -1529,7 +1529,7 @@ void ChartHorizon(void)
       // Swiss Ephemeris can calculate all three of these at once.
       if (i == oEar)
         rMag = rInvalid;
-      else if (us.fStarMagDist)
+      else if (us.fStarMagDist && rMag != rInvalid)
         rMag = RStarBright(rMag, cp0.dist[i], 1.0);
       if (rDiam == 0.0)
         rDiam = rInvalid;

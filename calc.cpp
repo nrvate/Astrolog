@@ -5159,8 +5159,14 @@ void SwissComputeStars(real jd, flag fInitBright)
       if (rgobjset[starLo].kolor >= cColor2)
         kObjA[oNorm+i] = KStarA(rStarBright[i]);
     } else {
+      // A star only Ephemeris Prometheia knows gets its brightness there.
+      // One nothing knows has none, rather than that of magnitude zero.
       rStarBrightDistDef[i] = xx[2];
-      swe_fixstar2_mag(sz, &mag, serr);
+      if (swe_fixstar2_mag(sz, &mag, serr) < 0 &&
+        !FEphPromStarData(sz, NULL, 0, &mag, &rStarBrightDistDef[i])) {
+        mag = rStarNot;
+        rStarBrightDistDef[i] = 0.0;
+      }
       rStarBrightDef[i] = rStarBright[i] = mag;
     }
   }
@@ -5435,16 +5441,18 @@ flag SwissComputeStarSort(real jd, ES *pes)
 }
 
 
-// Given a star definition string for a star from sefstars.txt, change that
-// buffer to contain that star's human readable name instead.
+// Given a star definition string for a star from sefstars.txt, or one that
+// Ephemeris Prometheia's own catalog answers to, change that buffer (of
+// cchSzMax) to contain that star's human readable name instead.
 
 flag SwissTestStar(char *sz)
 {
   char serr[AS_MAXCH], *pch;
   double xx[6];
 
+  SwissEnsurePath();
   if (swe_fixstar2(sz, rJD2000, SEFLG_SPEED, xx, serr) < 0)
-    return fFalse;
+    return FEphPromStarData(sz, sz, cchSzMax, NULL, NULL);
   for (pch = sz; *pch && *pch != ','; pch++)
     ;
   if (*pch == ',') {
@@ -5550,6 +5558,15 @@ flag SwissComputeAsteroid(real jd, ES *pes, flag fBack)
   // returns them in magnitude or name order, so a counter drifts the
   // moment either happens.
   pes->nAst = iast;
+
+  // The dates its ephemeris file covers, for -XE with =XPv. Read now, while
+  // the file open is this asteroid's, and only when a Swiss source answered:
+  // another source opens no file, so what Swiss has open then is some other
+  // body's, or nothing.
+  pes->jdLo = pes->jdHi = rInvalid;
+  if (FEqSz(eqa.rgrow[0].szSrc, "swiss") ||
+    FEqSz(eqa.rgrow[0].szSrc, "moshier") || FEqSz(eqa.rgrow[0].szSrc, "jpl"))
+    SwissGetFileData(&pes->jdLo, &pes->jdHi);
 
   // Determine asteroid display name.
   pch = pes->sz;
@@ -5682,6 +5699,8 @@ void SwissGetObjName(char *sz, int cchMax, int iobj)
 
 // Similar to FSwissPlanet(), this instead computes a planet's phase, angular
 // diameter, and magnitude. A wrapper around swe_pheno() which computes them.
+// A custom object's come from Ephemeris Prometheia, where that can say, with
+// rInvalid for any it cannot.
 
 flag FSwissPlanetData(real jd, int ind, real *rPhase, real *rDiam, real *rMag)
 {
@@ -5699,7 +5718,20 @@ flag FSwissPlanetData(real jd, int ind, real *rPhase, real *rDiam, real *rMag)
     iobj = ind - oCer + SE_CERES;
   else if (ind == oPho)
     iobj = SE_PHOLUS;
-  else
+  else if (FCust(ind)) {
+    if (!FEphPromPhenomena(ind, JulianDayFromTime(jd), rPhase, rDiam, rMag))
+      return fFalse;
+    // A size the object table has for this body stands: the user's own
+    // (-YS), a moon's, or that of the body the slot is built in to hold.
+    iobj = ind - custLo;
+    if (rObjDiam[ind] != rObjDiamDef[ind] || rgTypSwiss[iobj] == 3 ||
+      (rgTypSwiss[iobj] == rgTypSwissDef[iobj] &&
+      rgObjSwiss[iobj] == rgObjSwissDef[iobj]))
+      if (RObjDiam(ind) > 0.0)
+        *rDiam = RAtnD(RObjDiam(ind) / 2.0 / (PtLen(space[ind]) * rAUToKm)) *
+          2.0;
+    return fTrue;
+  } else
     return fFalse;
 
   iflag = GetSwissFlags();

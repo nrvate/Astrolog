@@ -1048,9 +1048,9 @@ void PrintObjects(void)
       PrintZodiac(es.lon);
       PrintCh(' ');
       PrintAltitude(es.lat);
-      if (gs.fPrintMap && es.nAst > 4) {
+      if (gs.fPrintMap && es.nAst > 4 && es.jdLo != rInvalid) {
         // Print date range covered by ephemeris files.
-        SwissGetFileData(&jt[0], &jt[1]);
+        jt[0] = es.jdLo; jt[1] = es.jdHi;
         for (j = 0; j <= 1; j++) {
           SwissRevJul(jt[j], fFalse, &mon, &day, &yea, &tim);
           sprintf2(S(sz), " %s%s %s%s", j <= 0 ? "(" : "",
