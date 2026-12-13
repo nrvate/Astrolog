@@ -37,6 +37,15 @@ ifneq ($(PROMETHEIA_EMBED_CONTRACT),1)
 $(error Prometheia embed contract is $(PROMETHEIA_EMBED_CONTRACT); this build knows 1 -- see $(PROMETHEIA_DIR)/docs/EMBEDDING.md)
 endif
 
+# The fragment's own rules name neither of the two files a library build is
+# defined by: its flags are in prometheia.mk, its sources in sources.txt. So a
+# submodule update that changed only those left the old objects, or the old
+# archive, in place. The default goal is kept, as the fragment keeps it.
+prometheia_saved_goal := $(.DEFAULT_GOAL)
+$(PROMETHEIA_OBJS): $(PROMETHEIA_DIR)/embed/prometheia.mk
+$(PROMETHEIA_LIB): $(PROMETHEIA_DIR)/embed/sources.txt
+.DEFAULT_GOAL := $(prometheia_saved_goal)
+
 PROMETHEIA_FLAGS := -DPROMETHEIA $(PROMETHEIA_CPPFLAGS)
 PROMETHEIA_LIBS := $(PROMETHEIA_LIB) $(PROMETHEIA_LDLIBS)
 # "override", because a variable given on make's command line silently
