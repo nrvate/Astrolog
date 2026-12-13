@@ -7,7 +7,7 @@
 #
 #   make && tools/settings-round-trip.sh
 #
-# Leg 1: the maintainer's own settings reach a byte-identical fixed point.
+# Leg 1: a much changed settings file reaches a byte-identical fixed point.
 # Leg 2: every boolean flag flipped at once must survive a load/save --
 #        a flag whose save-twin regresses vanishes or reverts here. The
 #        flipped state must itself reach a fixed point, which is what
@@ -38,8 +38,8 @@ T=${TMPDIR:-/tmp}
 AST="env -u DISPLAY ./astrolog"
 fail=0
 
-# ---- Leg 1: the maintainer's settings are a fixed point ----
-$AST -i nrvate.as _X -od "$T/rt-A.as" </dev/null >/dev/null 2>&1
+# ---- Leg 1: changed settings are a fixed point ----
+$AST -i tools/test-settings.as _X -od "$T/rt-A.as" </dev/null >/dev/null 2>&1
 $AST -i "$T/rt-A.as" _X -od "$T/rt-B.as" </dev/null >/dev/null 2>&1
 if cmp -s "$T/rt-A.as" "$T/rt-B.as"; then
   echo "leg 1 PASS: settings reach a fixed point after one round trip"

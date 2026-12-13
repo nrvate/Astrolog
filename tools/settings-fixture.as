@@ -130,6 +130,7 @@
 :Xp                     ; EXPECT ^:Xp
 :Xbp                    ; EXPECT ^:Xbp
 -h Jup                  ; EXPECT ^-h Jup
+-bE "moshier,swiss"     ; EXPECT ^-bE "moshier,swiss"
 :Ys 1.5                 ; EXPECT ^:Ys 1\.50000
 -Y1 Mar Ven             ; EXPECT ^-Y1 Mar Ven
 -Y5i "fixture-adb"      ; EXPECT ^-Y5i "fixture-adb"

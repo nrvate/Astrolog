@@ -49,7 +49,10 @@ BIN=/tmp/astrolog-asan-sweep                       # short: see above
 OUT=${ASAN_SWEEP_OUT:-/tmp/asan-sweep-output-directory-deliberately-long}
 mkdir -p "$OUT"
 rm -f "$OUT"/hit*.log            # likewise: last run's traces are not this run's
-CFG=${ASAN_SWEEP_CFG:--i nrvate.as}
+# The suite's second configuration: more bodies, renamed and redefined ones,
+# macros, changed aspects. The ephemeris by absolute path, because a relative
+# -Yi is looked for beside the binary and this one is in /tmp.
+CFG=${ASAN_SWEEP_CFG:--i tools/test-settings.as -Yi1 $PWD/ephem}
 Q="-qb 7 4 1976 12 0 8 122:19:55W 47:36:22N"
 export ASAN_OPTIONS=detect_leaks=0
 hits=0

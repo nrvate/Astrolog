@@ -66,19 +66,14 @@ fi
 # for its own reasons; every other probe wants it too.
 QTIN=/dev/null
 
-# Default to the maintainer's settings file, because running without it is
-# not a milder test, it is a quieter one. nrvate.as carries -Yi1 "/swe",
-# and SwissEnsurePath() caches the ephemeris search path the first time it
-# is asked -- so without it every esoteric body resolves to "???" and the
-# checks that compare those names against the ephemeris skip themselves
-# rather than fail. That was 20 assertions and 20 of 39 bodies quietly not
-# tested, in the exact command CLAUDE.md gives as the pre-commit check,
-# while CLAUDE.md's own hard rule says always to pass this file. Any
-# argument given here still overrides it. (Since 2026-09-03 the bundled
-# ephem/ resolves the same 39 bodies, so "-Yi1 ephem" runs the suite at
-# the same strength; the default stays because it is the maintainer's
-# configuration and what the hard rule says to test with.)
-[ $# -gt 0 ] || set -- -i nrvate.as
+# Default to the shipped settings over the shipped ephemeris, which is what
+# "make check" runs too. An ephemeris has to be named: SwissEnsurePath()
+# caches the search path the first time it is asked, and without one every
+# esoteric body resolves to "???" and the checks that compare those names
+# skip themselves rather than fail. The second configuration worth running,
+# a heavily changed settings file, is "-i tools/test-settings.as -Yi1 /swe"
+# (or ephem). Any argument given here overrides this.
+[ $# -gt 0 ] || set -- -Yi1 ephem
 
 $QTENV "$BIN" "$@"
 rc=$?
@@ -205,13 +200,17 @@ esac
 # failure of the thing being asserted.
 # A settings file the program can load, loads without a word on stderr. The
 # post-build review's fix for S-7 made -YRd refuse 0, which the settings
-# writer saves, and every launch from the maintainer's nrvate.as printed
+# writer saves, and every launch from a saved settings file printed
 # "Value 0 passed to parameter #1 of switch -YRd out of range" -- while this
-# script, which runs everything against that file, passed. The in-process
+# script, which ran everything against such a file, passed. The in-process
 # suite cannot see its own startup's messages; a separate process can.
+#
+# A file that is not there is refused here rather than reported by the
+# program: which message a missing file prints is another test's business.
 echo
 echo "== Settings files load cleanly =="
-for f in nrvate.as astrolog.as; do
+for f in astrolog.as tools/test-settings.as; do
+  [ -f "$f" ] || { echo "  FAIL: no $f in this tree to load"; exit 1; }
   err=`ASTROLOG_QT_TESTS=no-such-group $QTRUN "$BIN" -i "$f" <"$QTIN" 2>&1 >/dev/null`
   case $err in
     *"Astrolog:"*)

@@ -31,20 +31,15 @@ else
   set -- tools/scenarios/win-*.txt
 fi
 
-# Run against the real settings file, but not the real ephemeris path.
-# nrvate.as carries -Yi "/swe", which holds ~887,000 .se1 files. Native
-# Linux handles that; Wine's path translation does not, and the Windows
-# build sits there long enough to look completely broken -- menu bar
-# painted, client area black, every keystroke ignored. It is not a hang
-# and not an app bug, it is the file count seen through Wine, and it is
-# indistinguishable from the modal-dialog failure this repo has already
-# been burned by. Swapping in the small bundled ephem/ keeps everything
-# that makes this config worth testing against -- restrictions, orbs,
-# aspect set, macros, window size, graphics mode -- and drops only the
-# part Wine cannot traverse. The Qt suite still runs the true path.
-CFG=$(mktemp /tmp/winascfg.XXXXXX.as)
-sed 's|"/swe"|"ephem"|' nrvate.as > "$CFG"
-trap 'rm -f "$CFG"' EXIT INT TERM
+# Run against the suite's second configuration -- restrictions, orbs,
+# aspect set, macros, window size, graphics mode -- over the bundled
+# ephem/, and never over a large ephemeris. /swe holds ~887,000 .se1 files:
+# native Linux handles that, Wine's path translation does not, and the
+# Windows build sits there long enough to look completely broken -- menu bar
+# painted, client area black, every keystroke ignored. It is not a hang and
+# not an app bug, and it is indistinguishable from the modal-dialog failure
+# this repo has already been burned by.
+CFG="tools/test-settings.as -Yi1 ephem"
 
 pass=0; fail=0; failed=""
 for scn in "$@"; do

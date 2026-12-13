@@ -371,6 +371,6 @@ only for what the math sweeps.
 
 The contract (what runs once, what is re-entrant, the first-use caches
 including the Swiss library's own, ordering constraints) is in
-REFACTORING.md under A4. The operational consequence — `-i nrvate.as`
-at startup, always — is in CLAUDE.md and QT_TESTING.md with the
-verified mechanism.
+REFACTORING.md under A4. The operational consequence — name the
+ephemeris at startup (`-Yi1 ephem`), always — is in CLAUDE.md and
+QT_TESTING.md with the verified mechanism.

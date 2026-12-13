@@ -7,10 +7,10 @@ after a session that reached for the wrong tool repeatedly.
 `QT_COMPARING_WITH_WINDOWS.md` covers diffing this build against the real
 Windows one. This file is about observing *this* build.
 
-## Always run with the real config
+## Always name the ephemeris
 
 ```sh
-./astrolog-qt -i nrvate.as          # and the same -i for every tool below
+./astrolog-qt -Yi1 ephem          # and the same -Yi1 for every tool below
 ```
 
 **A relative `-Yi` path is relative to the EXECUTABLE, not to the working
@@ -47,9 +47,19 @@ executable is not merely harmless there, it is the more correct of the
 two readings. `tools/package-macos.sh` was the only place that moved the
 binary away from its data.
 
-`nrvate.as` is the maintainer's own settings file and is the only
-realistic test input. It carries `-Yi1 "/swe"`, the path to the ephemeris
-collection — **without it every esoteric body reads `???`**, and a `-Yi`
+Two configurations are worth running, and no personal settings file is one
+of them: what a test needs has to be in the repository.
+
+- **`-Yi1 ephem`**: the shipped `astrolog.as` over the shipped data, which is
+  what a new user has, what `make check` runs, and the default of
+  `./run-qt-tests.sh`.
+- **`-i tools/test-settings.as -Yi1 ephem`**: much changed settings -- more
+  bodies, renamed and redefined ones, macros, changed aspects and orbs,
+  graphics on at start. `make check-full` runs the suite under it, over
+  `/swe` where the machine has that.
+
+An ephemeris has to be there from the start: without one the Swiss source
+reads **every esoteric body as `???`**, and a `-Yi`
 set after the first computation does not recover them. Not because of
 Astrolog's own latch — `-Yi` clears `is.fSwissPathSet` and the path is
 re-applied — but because the Swiss Ephemeris library caches its
@@ -64,35 +74,16 @@ under "The verification method" — including the `=` force-on prefix
 requirement, grep's binary detection on chart output, the
 parallel-make grep race, and the fact that `-od` never persists
 AstroExpression hooks, so a settings-file leg cannot verify `-~*`
-stores. It also carries the
-restrictions, orbs, aspect set and 13 macro names that make the program
-behave the way it does in use. Testing against the stock `astrolog.as`
-answers a question nobody has.
+stores.
 
-**And `-i astrolog.as` answers no question at all — it runs zero tests
-and exits 0.** Measured 2026-09-01:
+**Read the summary line, not the exit status.** A settings file that names
+no chart once ran zero tests and exited 0, which no wrapper that checks
+status can tell from a pass (`-i astrolog.as` did it in September 2026; it
+runs the suite now).
 
-```sh
-ASTROLOG_QT_TESTS=objsel ./astrolog-qt-test -i nrvate.as   # 78 of 78 bodies
-ASTROLOG_QT_TESTS=objsel ./astrolog-qt-test -Yi1 ephem     # the same 78:
-                                                           # the bundle IS
-                                                           # the list
-ASTROLOG_QT_TESTS=objsel ./astrolog-qt-test -i astrolog.as # 0 bytes, exit 0
-```
-
-`astrolog.as` specifies no chart, so the program never opens a window,
-never reaches `InteractQt()`, and never calls the suite — the console
-build shows the same path plainly, exiting 2 with the version banner.
-**Exit 0 and no output is indistinguishable from a pass** in any wrapper
-that checks status rather than reading the summary line. If you want the
-bundled ephemeris rather than `/swe`, the invocation is `-Yi1 ephem`.
-
-It used to cost you something: until 2026-09-03 `-Yi1 ephem` resolved 19
-of the 39 listed bodies, and the Object Selections group *failed* two
-assertions (`qttest.cpp` types raw ephemeris number 52872, Okyrhoe, which
-was in `/swe` but not in `ephem/`). The bundled set covers all 39 now, so
-`-Yi1 ephem` runs the suite at full strength; `/swe` is still the larger
-set by orders of magnitude, and `-i nrvate.as` is what reaches it.
+The bundled set resolves all 78 bodies the Object Selections list offers,
+so `-Yi1 ephem` runs the suite at full strength; `/swe` is still the larger
+set by orders of magnitude, and `-Yi1 /swe` is what reaches it.
 
 ## The fast way: a scratch probe inside qttest
 
@@ -118,7 +109,7 @@ static void ProbeQt()
 ```sh
 make qt-test -j4
 env -u DISPLAY QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= \
-  ASTROLOG_QT_PROBE=1 ./astrolog-qt-test -i nrvate.as
+  ASTROLOG_QT_PROBE=1 ./astrolog-qt-test -Yi1 ephem
 ```
 
 Why it beats driving the UI: **there is no UI**. No display, no window
@@ -164,39 +155,16 @@ Matching is a case-insensitive substring over the names in `rgqttestQt[]`
 (qttest.cpp). A filter that matches nothing fails the run rather than
 reporting an empty PASS, so a typo cannot read as success.
 
-## Running without `/swe`: `ASTROLOG_QT_EPHEM`
+## Running without `/swe`
 
-The rule above is `-i nrvate.as`, and it stays the rule. But CI can never
-have `/swe`, and neither can a contributor, so there has to be a sanctioned
-way to run on the `ephem/` directory this repository ships — one that does
-not quietly test less.
-
-```sh
-ASTROLOG_QT_EPHEM=minimal ./run-qt-tests.sh -Yi1 ephem   # the same count
-./run-qt-tests.sh                                        # as this, since
-                                                         # 2026-09-03
-```
-
-**The mode is declared, not detected.** It says which ephemeris the run is
-supposed to have, and the suite checks reality against that claim:
-`minimal` asserted exactly 19 of the 39 `rgObjSel[]` bodies resolve and
-`full` exactly 39; since 2026-09-03 the bundled set resolves all 39, so
-both modes assert 39 and `minimal` stays as a declaration that fails
-loudly if `ephem/` is ever thinned again. Not "at least" — 11 of them
-resolve with no ephemeris files at all, from the Moshier formulas, so a
-floor tests the guess. A wrong declaration fails: `minimal` against a
-thinned set would be red, and so would `full` against nothing.
-A misspelled value fails before any test runs. **The default is `full`**,
-so a flag forgotten in CI is loud rather than quiet.
-
-Why the count is the whole assertion: a body that does not resolve skips
-its own `Check` silently, so that number *is* how many assertions the
-group ran — measured 2026-09-02 as 83 on `/swe`, 63 on `ephem/` and 53
-with the path pointed at nothing, with no failure to show for the
-difference; `ephem/` has matched `/swe` since 2026-09-03.
-
-**Use `-Yi1 ephem`, never `-i astrolog.as`** — see above; the `-i` form
-runs nothing and exits 0.
+CI can never have `/swe`, and neither can a contributor, so a run on the
+`ephem/` directory this repository ships must not quietly test less. The
+`objsel` group is what says so: a body that does not resolve skips its own
+`Check` silently, so the group asserts that **every** body of `rgObjSel[]`
+resolved -- exactly, not a floor, because some of them resolve with no
+ephemeris files at all, from the Moshier formulas. (The
+`ASTROLOG_QT_EPHEM` variable that once declared which count to expect is
+gone; both directories answer for the whole list.)
 
 When a filter is active — or `ASTROLOG_QT_TIME=1` on a full run — each
 group prints its wall time. Measured once: `menu-actions` is ~60% of the
@@ -254,13 +222,13 @@ those two.
 
 **Byte-diffing captures requires pinning the chart time.** The captures
 cast whatever chart the startup arguments produce, and with just
-`-i nrvate.as` that is *now* -- two captures from the very same binary
+`-Yi1 ephem` that is *now* -- two captures from the very same binary
 differ in 23 of 24 images (only `calendar.png` survives). A diff that is
 supposed to prove a change harmless must pin the moment, and extra
 arguments pass straight through `run-qt-tests.sh`:
 
 ```sh
-QTGRAPHDIR=out/a ./run-qt-tests.sh -i nrvate.as   -qb 3 15 2020 10:30 0 6:00 87W39 41N51
+QTGRAPHDIR=out/a ./run-qt-tests.sh -Yi1 ephem -qb 3 15 2020 10:30 0 6:00 87W39 41N51
 ```
 
 With the time pinned the images are reproducible to the byte, so
@@ -320,15 +288,15 @@ and sit there; `-qb` pins the chart so runs are comparable; `</dev/null`
 makes a prompt fail fast rather than look like a hang; unsetting `DISPLAY`
 makes a stray graphics switch error out visibly.
 
-**It loads `nrvate.as` now**, which it could not until 2026-08-27:
+**It loads a file the GUI saved**, which it could not until 2026-08-27:
 `case 'W':` in astrolog.cpp was `#if defined(WIN) || defined(QT)`, so this
 build rejected `-WM` as an unknown switch, and an unknown switch stops
 Astrolog reading the rest of the file — it gave up 240 lines in and used
-defaults for everything below. So the real config, restrictions, orbs and
-the `/swe` path are all available here:
+defaults for everything below. So changed settings can be tried here too:
 
 ```sh
-env -u DISPLAY ./astrolog -i nrvate.as _X -n </dev/null | head
+env -u DISPLAY ./astrolog -i tools/test-settings.as -Yi1 ephem _X -n \
+  </dev/null | head
 ```
 
 Still no GUI in it, so it answers nothing about windows, dialogs or menus
@@ -350,8 +318,8 @@ when the thing under test genuinely *is* the windowing behaviour:
 - the Windows build, which has no other automation at all
 
 For the Windows build that last one is packaged as `tools/win-tests.sh`,
-which runs every `tools/scenarios/win-*.txt` against the real config and
-reports once. It is minutes, not the suite's seconds, so it is not a
+which runs every `tools/scenarios/win-*.txt` against
+`tools/test-settings.as` and reports once. It is minutes, not the suite's seconds, so it is not a
 pre-commit check — run it when something ships in both builds.
 
 For anything else — what a field parses, what a global holds, what a chart
@@ -359,7 +327,7 @@ draws — use the probe. It answers the same question hundreds of times
 faster and cannot mis-click.
 
 ```sh
-tools/qtdrive.sh tree --args "-i nrvate.as"
+tools/qtdrive.sh tree --args "-Yi1 ephem"
 tools/qtdrive.sh run tools/scenarios/objectsel.txt
 tools/windrive.sh run tools/scenarios/win-objectsel.txt
 ```
@@ -443,7 +411,7 @@ while the same chart from the console build drew in 0.01 s: not slow,
 waiting, on a box about a missing ephemeris file.
 
 **It only appears where `/swe` is absent**, which is every machine except
-the maintainer's — so `-i nrvate.as` hides it and `-Yi1 ephem` finds it.
+the maintainer's — so `-Yi1 /swe` hides it and `-Yi1 ephem` finds it.
 That is the general shape: a hazard that the sanctioned local invocation
 cannot reach is one only CI or a contributor will hit, and they will hit
 it first.
@@ -468,9 +436,9 @@ through several wrong theories. Better still, measure — `non-black rows:
 
 ### The same symptom, a second cause: /swe under Wine
 
-The Windows build given `nrvate.as` paints its menu bar, leaves the client
+The Windows build given `-Yi1 /swe` paints its menu bar, leaves the client
 area black and ignores every keystroke — identical to the modal dialog
-above, and this time there is no dialog. The cause is `-Yi "/swe"`:
+above, and this time there is no dialog. The cause is the directory:
 **887,000 ephemeris files**, which native Linux handles and Wine's path
 translation does not. It is neither a hang nor an app bug, and `-Wt` does
 nothing for it.
@@ -479,13 +447,10 @@ The tell that separates the two: screenshot the centre. A dialog is there
 or it is not. Then swap the path and see it draw:
 
 ```sh
-sed 's|"/swe"|"ephem"|' nrvate.as > /tmp/w.as
-tools/windrive.sh run tools/scenarios/win-objectsel.txt --args "-i /tmp/w.as"
+tools/windrive.sh run tools/scenarios/win-objectsel.txt --args "-Yi1 ephem"
 ```
 
-`tools/win-tests.sh` does that swap itself. Everything worth testing in
-the config — restrictions, orbs, aspect set, macros, window size, graphics
-mode — survives it; only the file count goes.
+`tools/win-tests.sh` never names the large directory.
 
 This one masqueraded as two other things first. Both were wrong and both
 are worth not repeating: *"XTEST accelerators don't reach Wine"* (they do —
@@ -526,7 +491,7 @@ That is a Qt5 recipe: where pkg-config sees Qt6, `Makefile.qt.test` builds
 against Qt6 and its own `QT_CFLAGS`, so substitute the Qt6 module names or
 let the makefile's flags stand and add only `-g`.
 
-then loop it under `gdb -batch -ex 'run -i nrvate.as' -ex bt` until it
+then loop it under `gdb -batch -ex 'run -Yi1 ephem' -ex bt` until it
 aborts. **So: ASan for reads and heap, an optimized `-g` build for
 fortify aborts.** Reach for the second whenever the message is
 "buffer overflow detected" rather than an ASan report.
@@ -538,7 +503,7 @@ so it never clobbers the normal build:
 ```sh
 make qt-asan -j4
 env -u DISPLAY QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= \
-  ASAN_OPTIONS=detect_leaks=0 timeout 600 ./astrolog-qt-asan -i nrvate.as
+  ASAN_OPTIONS=detect_leaks=0 timeout 600 ./astrolog-qt-asan -Yi1 ephem
 ```
 
 `detect_leaks=0` matters: Qt does not free everything at exit and the

@@ -10,14 +10,14 @@
 # run after an edit: the generated tables, the audits, the three builds
 # your change can actually break, and the suite. The full one adds the
 # other two toolchains, a second run of the whole suite against Qt6, a
-# third under the maintainer's own settings file, and the slower audits --
+# third under a much changed settings file, and the slower audits --
 # worth minutes before a release, not after every edit. Running the slow
 # one by reflex is how a check stops being run.
 #
 # CI became tag-only on 2026-09-05, so nothing runs these for you any
 # more. This is the list, in the order that fails fastest: the generated
-# tables, the audits, the builds, the suite, and the assertion scripts'
-# own self-test. Run it before a commit.
+# tables, the audits, the builds and the suite -- and on a runner, as in the
+# full mode, the assertion scripts' own self-test. Run it before a commit.
 #
 # What it deliberately does NOT run, because each needs a baseline build,
 # a container or minutes of sanitizer time -- they are in CLAUDE.md, and
@@ -70,6 +70,9 @@ gen() {   # a generated table still matches its generator
   else echo "FAILED -- regenerate: $* > $want"; fail=1; fi
 }
 
+# First, because everything below builds and tests whatever is in prometheia/.
+step "prometheia/ at its recorded commit" tools/ci-assert-submodule.sh
+step "ephem/ as committed"       tools/ci-verify-ephem.sh ephem
 gen  "dialogs from astrolog.rc"  qtrcdlg.h   python3 tools/rc2qt.py astrolog.rc
 gen  "accelerators"              qtrcaccel.h python3 tools/rc_accel.py astrolog.rc
 gen  "command ids"               qtrccmd.h   python3 tools/rc_cmd.py astrolog.rc resource.h
@@ -167,6 +170,12 @@ step "inert_option_audit"        python3 tools/inert_option_audit.py
 step "w-switch-arity (console)"  tools/w-switch-arity.sh ./astrolog
 step "w-switch-arity (Qt)"       tools/w-switch-arity.sh ./astrolog-qt-test
 
+# A saved settings file, loaded and saved again, is the same file, for the
+# shipped switches, every flag flipped, and a sentinel in every value switch.
+# Nothing ran this, and by 2026-12-12 it had been failing for weeks: -bE was
+# saved and no sentinel named it.
+step "settings round trip"       tools/settings-round-trip.sh
+
 # A command line typed at the console prompt that is longer than the prompt
 # reads is refused whole. InputString() used to leave the rest of the line in
 # stdin, where the next read ran it as a second command; the post-build
@@ -223,8 +232,12 @@ if [ "$mode" = full ] && \
 elif [ "$mode" = full ]; then
   printf '%-34s %s\n' "build: Qt6" "skipped -- no Qt6 outside pkg-config"
 fi
-if [ "$mode" = full ]; then
-  step "the bundled ephemeris"   tools/check-ephem.sh
+# The planet files against Moshier, over their whole range: a minute and a
+# half, and the digests above already say the files are the ones it passed.
+[ "$mode" != full ] || step "the bundled ephemeris" tools/check-ephem.sh
+# Twenty seconds, so not before every commit; but on a release runner too,
+# where these scripts are what stands between the tag and the packages.
+if [ "$mode" = full ] || [ -n "${CI:-}" ]; then
   step "the assertion scripts"   tools/ci-selftest.sh
 fi
 printf '%-34s ' "the suite"
@@ -234,35 +247,35 @@ if tools/ci-run-suite.sh 600 $SUITE_TMP/check-suite.log \
 else
   echo FAILED; tail -20 $SUITE_TMP/check-suite.out | sed 's/^/    /'; fail=1
 fi
-# THE SAME SUITE UNDER THE MAINTAINER'S OWN SETTINGS, which is a DIFFERENT
-# CONFIGURATION and was gated nowhere. The line above runs "-Yi1 ephem";
-# QT_TESTING.md and this project's own documentation tell a person to run
-# ./run-qt-tests.sh, which runs "-i nrvate.as". Only one of the two was ever
-# checked, and the ungated one was failing.
+# THE SAME SUITE UNDER MUCH CHANGED SETTINGS, which is a DIFFERENT
+# CONFIGURATION and was once gated nowhere. The line above is the shipped
+# settings over the shipped ephemeris; this is tools/test-settings.as -- more
+# bodies, renamed and redefined ones, macros, changed aspects -- over a large
+# Swiss ephemeris, for a machine that has one.
 #
 # What was hiding in the gap: ERROR 9 (busy) treated as a dead window, so a
-# cast needing more windows than the server holds unread fell back to local
-# Swiss and raised a warning box. It needs five windows under nrvate.as and
-# three under "-Yi1 ephem", so the gated configuration could not reach it.
-# Fixed at 02bb758; this is what would have caught it.
+# cast needing more windows than the server holds unread (four) fell back to
+# local Swiss and raised a warning box. It needs six under this file and four
+# under "-Yi1 ephem", so the first configuration could not reach it. Fixed at
+# 02bb758; this is what would have caught it.
 #
-# IN THE FULL LANE AND NOT THE FAST ONE, on measurement rather than taste:
-# this run takes 149 s against the whole fast check's 92, because nrvate.as
-# points at a 887,000-file ephemeris and the path lookups dominate. Trebling
-# the pre-commit command is not worth it; a release paying 149 s is.
+# It always runs. It used to be the maintainer's own settings file, and
+# skipped where that or its ephemeris was missing -- so the day the file left
+# the repository the run would have stopped without a failure. Without a large
+# ephemeris it falls back to the bundled one and says which it used.
+#
+# IN THE FULL LANE AND NOT THE FAST ONE: it takes as long as everything above
+# put together, most of it path lookups in an 887,000-file directory.
 if [ "$mode" = full ]; then
-  printf '%-34s ' "the suite, under nrvate.as"
-  if [ ! -f nrvate.as ]; then
-    echo "skipped -- no nrvate.as in this checkout"
-  elif ! grep -q '^-Yi1 "/swe"' nrvate.as || [ ! -d /swe ]; then
-    # Without the ephemeris nrvate.as names, every esoteric body reads
-    # 0Ari00'00" and the run would fail for a reason that is not a defect.
-    echo "skipped -- nrvate.as names an ephemeris this machine has not got"
-  elif tools/ci-run-suite.sh 900 $SUITE_TMP/check-suite-nrv.log \
-       -i nrvate.as >$SUITE_TMP/check-suite-nrv.out 2>&1; then
-    grep -hoE '^PASS: .*' $SUITE_TMP/check-suite-nrv.log | tail -1
+  big=${CHECK_BIG_EPHEM:-/swe}
+  [ -f "$big/sepl_18.se1" ] || big=ephem
+  printf '%-34s ' "the suite, changed settings, $big"
+  if tools/ci-run-suite.sh 900 $SUITE_TMP/check-suite-set.log \
+       -i tools/test-settings.as -Yi1 "$big" \
+       >$SUITE_TMP/check-suite-set.out 2>&1; then
+    grep -hoE '^PASS: .*' $SUITE_TMP/check-suite-set.log | tail -1
   else
-    echo FAILED; tail -20 $SUITE_TMP/check-suite-nrv.out | sed 's/^/    /'
+    echo FAILED; tail -20 $SUITE_TMP/check-suite-set.out | sed 's/^/    /'
     fail=1
   fi
 fi
