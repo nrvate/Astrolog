@@ -2728,7 +2728,8 @@ flag FOutputSettings()
     j = i - custLo;
     f1 = (rgObjSwiss[j] != rgObjSwissDef[j] || rgTypSwiss[j] !=
       rgTypSwissDef[j] || rgPntSwiss[j] != 0 || rgFlgSwiss[j] != 0);
-    f2 = FObjDispCustom(i);
+    // A name that was not found is not one to save: -Ye looks it up again.
+    f2 = FObjDispCustom(i) && !FObjDispUnknown(szObjDisp[i]);
     if (!f1 && !f2)
       continue;
     fAny = fTrue;

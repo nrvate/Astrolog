@@ -3721,16 +3721,17 @@ void ObjSelLookup(char *szName, int cchName, char *szDefNew, int cchDef,
 // row. A name is the user's when they typed it since the dialog opened, or
 // when it was already their own wording for a definition they have not
 // changed. Everything else is looked up: an empty name, an unknown one, a
-// name that is only the body's own, and a name left over from a body the
-// row no longer holds. "szName0" and "szDef0" are the row as it opened, or
-// as the button last left it.
+// name that is only the body's own or its number, and a name left over from
+// a body the row no longer holds. "szName0" and "szDef0" are the row as it
+// opened, or as the button last left it.
 
 flag FObjSelNameKept(CONST char *szName, CONST char *szName0,
   CONST char *szDef, CONST char *szDef0)
 {
   char szAuto[cchSzMax], szT[cchSzMax];
 
-  if (szName[0] == chNull || FEqSz(szName, szObjUnknown))
+  if (szName[0] == chNull || FEqSz(szName, szObjUnknown) ||
+    (FEqSz(szName, szName0) && FEqSz(szName, szDef0)))
     return fFalse;
   if (!FEqSz(szName, szName0))
     return fTrue;
@@ -3760,6 +3761,7 @@ void SzObjSelRowName(char *sz, int cchMax, CONST char *szName,
   real rForce0)
 {
   CONST char *pch;
+  OBJDEF od;
   flag fBlank, fMid = FForceMid(rForce);
   int j, k;
 
@@ -3781,8 +3783,15 @@ void SzObjSelRowName(char *sz, int cchMax, CONST char *szName,
     !FForceMid(rForce0))
     return;
   SzObjSelLabel(sz, cchMax, pod->nTyp, pod->nObj);
-  if (FEqSz(sz, szObjUnknown) && !fBlank)
-    sprintf2(sz, cchMax, "%s", szName);
+  // A body nothing here can name is called by its number. It kept the name
+  // it had, which is the PREVIOUS body's: a chart labelled Sedna with
+  // another body's position.
+  if (FEqSz(sz, szObjUnknown)) {
+    od = *pod;
+    od.nPnt = od.nFlg = 0;
+    if (FValidCustom(od.nObj, od.nTyp))
+      SzObjDefFormat(sz, cchMax, &od);
+  }
 }
 
 
@@ -4008,6 +4017,25 @@ flag FObjSelMidPair(CONST char *szIn, int *pn1, int *pn2)
 }
 
 
+// Is this text just a number, as NFromSz() reads one, with nothing after it
+// but spaces? Its "~" expressions and "#" hexadecimal count.
+
+static flag FNumSz(CONST char *sz)
+{
+  if (*sz == '~' || *sz == '#')
+    return fTrue;
+  if (*sz == '-' || *sz == '+')
+    sz++;
+  if (!FNumCh(*sz))
+    return fFalse;
+  while (FNumCh(*sz))
+    sz++;
+  while (*sz == ' ')
+    sz++;
+  return *sz == chNull;
+}
+
+
 int NObjSelMid(CONST char *szIn)
 {
   int i, n;
@@ -4018,15 +4046,15 @@ int NObjSelMid(CONST char *szIn)
     return -1;
 
   n = NParseSz(szIn, pmObject);
-  if (FItem(n))
+  // As in FObjDefParse(): "12 Victoria" is not object 12.
+  if (FItem(n) && (!FNumCh(*szIn) || n != NFromSz(szIn) || FNumSz(szIn)))
     return n;
 
   for (i = 0; i <= cObj; i++)
     if (szObjDisp[i] != NULL && FEqSz(szIn, szObjDisp[i]))
       return i;
 
-  n = NFromSz(szIn);
-  if (n > 0)
+  if (FObjSelAsteroid(szIn, &n) && n > 0)
     for (i = custLo; i <= custHi; i++)
       if (rgTypSwiss[i - custLo] == 1 && rgObjSwiss[i - custLo] == n)
         return i;
@@ -4059,9 +4087,89 @@ flag FObjSelFlagRun(CONST char *szRun)
 }
 
 
+// Is what follows a number the rest of a provisional designation, as the
+// " KZ39" of "2010 KZ39" is? Two letters and at most digits after them.
+
+static flag FObjSelProvisional(int n, CONST char *sz)
+{
+  if (!FBetween(n, 1800, 2199))
+    return fFalse;
+  while (*sz == ' ')
+    sz++;
+  if (!FCapCh(ChCap(sz[0])) || !FCapCh(ChCap(sz[1])))
+    return fFalse;
+  for (sz += 2; FNumCh(*sz); sz++)
+    ;
+  return *sz == chNull;
+}
+
+
+// Which asteroid a text means, as the number -Yeb and the settings use: the
+// MPC number, or the SPK-ID of a body without one. Accepts the number, the
+// number with the body's name beside it ("433 Eros", which Lookup Names
+// writes), or a name or designation by itself. False for a text that means
+// no body: "2010 KZ39" is not asteroid 2010, which is what reading the
+// digits a text starts with made it until 2026-12-12.
+//
+// Names are known to the Object Selections list, to this session, and to
+// Ephemeris Prometheia's catalogs where that is compiled in.
+
+flag FObjSelAsteroid(CONST char *szIn, int *pnObj)
+{
+  char sz[cchSzMax], szName[cchSzMax], *pch;
+  int i, n, nT = 0;
+
+  while (*szIn && *szIn <= ' ')
+    szIn++;
+  sprintf2(S(sz), "%s", szIn);
+  for (pch = sz + CchSz(sz); pch > sz && (uchar)pch[-1] <= ' '; pch--)
+    ;
+  *pch = chNull;
+  if (*sz == chNull)
+    return fFalse;
+  if (FNumSz(sz)) {
+    *pnObj = NFromSz(sz);
+    return fTrue;
+  }
+  for (i = 0; i < cObjSel; i++)
+    if (rgObjSel[i].nTyp == 1 && FEqSzI(sz, rgObjSel[i].szName)) {
+      *pnObj = rgObjSel[i].nObj;
+      return fTrue;
+    }
+  if (FObjSelRecall(sz, &i, &n) && i == 1) {
+    *pnObj = n;
+    return fTrue;
+  }
+  if (FEphPromBodyFind(sz, pnObj))
+    return fTrue;
+
+  // A number, and what stands beside it has to be that body's name.
+  for (pch = sz; FNumCh(*pch); pch++)
+    ;
+  if (pch == sz || *pch != ' ')
+    return fFalse;
+  while (*pch == ' ')
+    pch++;
+  n = NFromSz(sz);
+  SzObjSelLabel(S(szName), 1, n);
+  if (FEqSzI(pch, szName) || (FEphPromBodyFind(pch, &nT) && nT == n)) {
+    *pnObj = n;
+    return fTrue;
+  }
+  // Without Prometheia there are only the Swiss files to ask, and they name
+  // no body they have no file for: the number is taken at its word then.
+  if (!cEphSrcPrometheia && FEqSz(szName, szObjUnknown) &&
+    !FObjSelProvisional(n, pch)) {
+    *pnObj = n;
+    return fTrue;
+  }
+  return fFalse;
+}
+
+
 // Parse the definition half of a body field -- "h120", "Mar", "2 n",
-// "j2 nHS" -- into an OBJDEF. No name lookup: FObjSelParse() does that
-// first and calls here for the rest.
+// "j2 nHS" -- into an OBJDEF. A text that means no body comes back as one
+// FValidCustom() refuses, type 2 and object -1; false is only an empty one.
 //
 // This is Windows' own parse from DlgCustom, and this is the only copy.
 // There were three: here, ParseCustomDefQt() in qtdialog.cpp, and open
@@ -4072,8 +4180,9 @@ flag FObjSelFlagRun(CONST char *szRun)
 
 flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
 {
-  char sz[cchSzMax], *pch, *pchEnd, *pchT;
+  char sz[cchSzMax], szAll[cchSzMax], szName[cchSzDef], *pch, *pchEnd, *pchT;
   int j, k, nPnt = 0, nFlg = 0;
+  flag fFlag, f;
 
   while (*szIn && *szIn <= ' ')
     szIn++;
@@ -4082,6 +4191,9 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
   sprintf2(S(sz), "%s", szIn);
   for (pch = sz; *pch; pch++)
     ;
+  while ((uchar)pch[-1] <= ' ')
+    *--pch = chNull;
+  sprintf2(S(szAll), "%s", sz);
   pchEnd = pch;
   for (pch--; pch > sz && *pch >= 'A'; pch--)
     ;
@@ -4105,9 +4217,34 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
   if (k == 0 || k >= 3)
     pch++;
   j = (k == 2 ? NParseSz(pch, pmObject) : NFromSz(pch));
+  // NParseSz() reads digits it can match to no name as an object index, so
+  // "50foo" was object 50. No object's name starts with its own index.
+  if (k == 2 && FNumCh(*pch) && j == NFromSz(pch))
+    j = -1;
   for (pch = pchEnd-1; pch > sz && *pch >= 'A'; pch--)
     ;
-  if (pch > sz && FObjSelFlagRun(pch+1))
+  fFlag = pch > sz && FObjSelFlagRun(pch+1);
+  // "1203 Nanna" is spelt in flag letters and is that asteroid's name.
+  if (k == 1 && fFlag) {
+    SzObjSelLabel(S(szName), 1, j);
+    fFlag = !FEqSz(pch+1, szName);
+  }
+  // Text that is none of Astrolog's own objects is an asteroid's number,
+  // its name, or both: the whole of it, or all but its point and flag
+  // letters. After a number other such letters are flags ("2010 SN").
+  if (k == 1 || (k == 2 && !FValidObj(j)) || (k == 5 && !FValidPart(j))) {
+    f = (k != 1 || !fFlag) && FObjSelAsteroid(szAll, &j);
+    if (f)
+      fFlag = fFalse;
+    else if (fFlag) {
+      szAll[(int)(pch+1 - sz)] = chNull;
+      f = FObjSelAsteroid(szAll, &j);
+    }
+    k = f ? 1 : 2;
+    if (!f)
+      j = -1;
+  }
+  if (fFlag)
     for (pch = pchEnd-1; pch > sz && *pch >= 'A'; pch--) {
       if (*pch == 'n') nPnt = 1;
       if (*pch == 's') nPnt = 2;
@@ -4127,9 +4264,10 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
 
 // Parse a body field back. Accepts a name from rgObjSel[], any name the
 // ephemeris has already been asked about this session, or the definition
-// text Object Customization uses. Returns false only for an empty field;
-// the caller still has to check FValidCustom() on the result, as the
-// dialogs do.
+// text Object Customization uses, which is also where any other body's name
+// or designation is looked up. Returns false only for an empty field; the
+// caller still has to check FValidCustom() on the result, as the dialogs
+// do.
 
 flag FObjSelParse(CONST char *szIn, OBJDEF *pod)
 {
@@ -5425,7 +5563,7 @@ flag SwissComputeAsteroid(real jd, ES *pes, flag fBack)
     *pch = chNull;
   }
   if (gs.nAstLabel & 2) {
-    swe_get_planet_name(iast + SE_AST_OFFSET, pch);
+    SwissGetObjName(SO(pch, pes->sz), iast);
     // This check only needed for old style ephemeris files.
     if (*pch == '?' && pch[1] == ' ')
       while ((*pch = pch[2]))
@@ -5503,7 +5641,12 @@ flag SwissComputeAsteroidSort(real jd, ES *pes)
 #endif
 
 
-// Wrapper around Swiss Ephemeris planet name lookup routine.
+// The name of an asteroid (iobj above zero) or of a fictitious body (its
+// negative). An asteroid's comes from Ephemeris Prometheia's catalogs where
+// those have the body, since a body needs no .se1 file there to have one;
+// otherwise, and for every fictitious body, from the Swiss Ephemeris.
+//
+// A wrapper around Swiss Ephemeris' planet name lookup routine.
 // swe_get_planet_name() takes no size and may fill AS_MAXCH (256) bytes --
 // an asteroid name read as a whole line of seasnam.txt, or a fictitious
 // body's name from seorbel.txt, either user-editable -- so the answer is
@@ -5516,6 +5659,11 @@ void SwissGetObjName(char *sz, int cchMax, int iobj)
 {
   char szSwiss[AS_MAXCH], *pch;
 
+  if (FEphPromBodyName(iobj, sz, cchMax))
+    return;
+  // -Ye names the body it sets, and a settings file can have one before
+  // anything is computed: with no path set yet no file was found.
+  SwissEnsurePath();
   if (iobj < 0)
     iobj = -iobj + SE_FICT_OFFSET_1;
   else

@@ -6643,6 +6643,19 @@ static void ParseCustomDefQt(CONST QString &str, OBJDEF *pod)
 }
 
 
+// What to say about a definition that is not a body, in either dialog that
+// takes one. It names the text: the number it parsed to, -1, means nothing
+// to whoever typed "2010 KZ93".
+
+static QString StrBodyErrorQt(CONST QString &str)
+{
+  if (str.trimmed().isEmpty())
+    return "An object definition is empty.";
+  return QString("No body is known as \"%1\". Enter a name, a designation "
+    "such as \"2010 KZ39\", or an asteroid's number.").arg(str.trimmed());
+}
+
+
 // "Lookup Names" (dbCu_l in Windows' DlgCustom): fill in every display
 // name still left blank or "???" by resolving its definition string to
 // the canonical name. Names already filled in are left alone.
@@ -6730,7 +6743,8 @@ LAgain:
     if (!FValidCustom(od.nObj, od.nTyp)) {
       rgpeDef[j]->setFocus();
       rgpeDef[j]->selectAll();
-      ErrorEnsureQt(&dlg, od.nObj, "definition");
+      QMessageBox::warning(&dlg, szAppName,
+        StrBodyErrorQt(rgpeDef[j]->text()));
       goto LAgain;
     }
   }
@@ -7007,7 +7021,7 @@ void ShowObjectSelDialogQt()
       if (rgpcbDef[i2] == NULL)
         continue;
       QByteArray ba = BaStrQt(rgpcbDef[i2]->currentText());
-      CONST char *szBad = NULL;
+      QString strBad;
 
       // A slash means a midpoint, and the slot keeps whatever body it had:
       // -Fm moves a position, it does not change what the object is.
@@ -7018,15 +7032,15 @@ void ShowObjectSelDialogQt()
           ObjDefGet(uranLo + i2, &rgod[i2]);
           continue;
         }
-        szBad = "A midpoint needs two objects this chart has, written as "
+        strBad = "A midpoint needs two objects this chart has, written as "
           "\"Sun/Moo\" or \"7066/90482\".";
       } else if (!FObjSelParse(ba.constData(), &rgod[i2]) ||
         !FValidCustom(rgod[i2].nObj, rgod[i2].nTyp))
-        szBad = "One or more object definitions are invalid.";
-      if (szBad != NULL) {
+        strBad = StrBodyErrorQt(rgpcbDef[i2]->currentText());
+      if (!strBad.isEmpty()) {
         rgpcbDef[i2]->setFocus(Qt::OtherFocusReason);
         rgpcbDef[i2]->lineEdit()->selectAll();
-        QMessageBox::warning(&dlg, szAppName, szBad);
+        QMessageBox::warning(&dlg, szAppName, strBad);
         return fFalse;
       }
     }

@@ -259,6 +259,9 @@ extern CONST char *szAspectDisp[cAspect2+1],
 // and the -YD settings writer both rest on that convention. Write the
 // name only through SetObjDisp(), which keeps the convention true.
 #define FObjDispCustom(obj) (szObjDisp[obj] != szObjName[obj])
+// A display name -Ye could not find, "???" or with a point "???Nor", which
+// is not a name the user gave.
+#define FObjDispUnknown(sz) FEqSzSubI(szObjUnknown, sz)
 
 extern CONST real rObjDist[oNorm+1], rObjYear[oNorm+1], rObjDay[oNorm+1],
   rObjMass[oPlu+1], rObjAxis[oPlu+1];
@@ -571,6 +574,7 @@ extern void ObjSelLookup P((char *, int, char *, int, CONST char *));
 extern flag FObjSelNameKept P((CONST char *, CONST char *, CONST char *,
   CONST char *));
 extern flag FObjSelFlagRun P((CONST char *));
+extern flag FObjSelAsteroid P((CONST char *, int *));
 extern void ObjDefGet P((int, OBJDEF *));
 extern void ObjDefSet P((int, CONST OBJDEF *));
 extern flag FObjIsCOBOf P((int, int));
