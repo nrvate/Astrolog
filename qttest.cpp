@@ -25149,8 +25149,72 @@ static void TestEphemDialogQt()
     Check(str.contains(QRegularExpression("work +0 casts, 0 positions")),
       "and Reset Statistics zeroes the count (\"%s\")", str.mid(
       str.indexOf("STATISTICS"), 120).toLocal8Bit().constData());
+    // Debug again from the dialog, with the window still open on the main
+    // window, which the dialog blocks: it moves to the dialog, and back.
+    DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
+      QPushButton *ppbDbg = pw->findChild<QPushButton *>("dbEp_dbg");
+      FPickEphQt(pw, "prometheia");
+      if (ppbDbg != NULL)
+        ppbDbg->click();
+      Check(pdlgDbg != NULL && pdlgDbg->parentWidget() == pw &&
+        pdlgDbg->isVisible(), "Debug pressed with the window already open "
+        "makes it the dialog's, where it can be used");
+      if (!FClickButtonQt(pw, "IDCANCEL"))
+        pw->close();
+    });
+    Check(pdlgDbg != NULL && pdlgDbg->parentWidget() == gi.qwind &&
+      pdlgDbg->isVisible(), "and it outlives the dialog again");
     if (pdlgDbg != NULL)
       pdlgDbg->close();
+  }
+
+  // A Test of a file that is not there is about that file. Typed back to
+  // what is in use, the line is about what is in use, which works.
+  DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
+    QLineEdit *pe;
+    QString strWas;
+    FPickEphQt(pw, "prometheia");
+    pe = PeEphRowQt(pw, QString("%1:").arg(
+      rgephparam[epPrometheiaEphemeris].ep.szLabel));
+    if (pe != NULL) {
+      strWas = pe->text();
+      pe->setText("/nonexistent/typed.441");
+      QString str = StrEphTestQt(pw);
+      Check(str.startsWith("Does not work.") && str.contains("typed.441"),
+        "Test says the file typed is not there (\"%s\")",
+        str.toLocal8Bit().constData());
+      pe->setText(strWas);
+      str = StrEphLineQt(pw);
+      Check(str.startsWith("In use") && !str.contains("failing") &&
+        !str.contains("typed.441"), "and the settings in use are not blamed "
+        "for it (\"%s\")", str.toLocal8Bit().constData());
+    } else
+      Check(fFalse, "the Planets row is there");
+    if (!FClickButtonQt(pw, "IDCANCEL"))
+      pw->close();
+  });
+
+  // A planets file that is there and cannot be read: "failing" once.
+  {
+    QTemporaryFile file;
+    char szLine[cchSzMax*2], szCap[cchSzLine];
+    if (file.open()) {
+      QByteArray baF, baSav(SzSet(us.rgszEphParam[epPrometheiaEphemeris]));
+      file.write(QByteArray(1000, 'x'));
+      file.close();
+      baF = file.fileName().toLocal8Bit();
+      FEphParamSet(epPrometheiaEphemeris, baF.constData());
+      SetWarningCapture(szCap, sizeof(szCap));
+      CastChart(0);
+      SetWarningCapture(NULL, 0);
+      SzEphDialogStatus("prometheia", fFalse, 0, S(szLine));
+      Check(strstr(szLine, "In use, and failing: ") != NULL &&
+        strstr(szLine, "failed: ") == NULL, "a damaged planets file fails "
+        "once in the line (\"%s\")", szLine);
+      Check(strstr(szCap, "could not be used") != NULL, "and the cast says "
+        "so (\"%s\")", szCap);
+      FEphParamSet(epPrometheiaEphemeris, baSav.constData());
+    }
   }
   EphSourceSet(baChainSav.constData());
 #endif

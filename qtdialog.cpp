@@ -5620,6 +5620,13 @@ static QPointer<QDialog> pdlgPromDebugQt;
 static void ShowPromDebugQt(QWidget *pwParent)
 {
   if (!pdlgPromDebugQt.isNull()) {
+    // Left open by an earlier visit to this dialog, it belongs to the main
+    // window, and this dialog blocks it there: it moves to this one.
+    if (pdlgPromDebugQt->parentWidget() != pwParent) {
+      QRect rc = pdlgPromDebugQt->geometry();
+      pdlgPromDebugQt->setParent(pwParent, Qt::Window);
+      pdlgPromDebugQt->setGeometry(rc);
+    }
     pdlgPromDebugQt->show();
     pdlgPromDebugQt->raise();
     pdlgPromDebugQt->activateWindow();
@@ -6032,6 +6039,14 @@ void ShowEphemDialogQt()
       EphSourceSet(baChainSav.constData());
       is.fSwissPathSet = fFalse;
       EphSrvFinalizeQt();
+#ifdef PROMETHEIA
+      // And the engine, which is on the files just tested, or closed by
+      // their failure: the line under the rows reports its state as the
+      // settings in use's own, and named a file that was only tried out.
+      // Start reopens only if the files differ.
+      if (baKey == "prometheia")
+        ephsrcPrometheia.Start();
+#endif
       fTested = fTrue;
       plStatus->setText(QString::fromUtf8(szOut));
       (void)fOk;
