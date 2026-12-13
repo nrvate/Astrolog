@@ -2390,4 +2390,142 @@ EPHSRCDEF ephsrcPrometheia = {
   FSubmitProm, FReadProm, HintProm, NLookupProm
 };
 
+// --------------------------------------------------------------------------
+// What the shared core asks the engine besides positions (ephem.h): which
+// body a name means and what a number is called, a star's magnitude, a
+// body's phase, size and brightness. Each answers fFalse for "not known
+// here", and the caller goes on as a build without Prometheia does.
+
+// Astrolog's number for a body (-Yeb) from its SPK-ID, or 0 for a body that
+// has none. A numbered asteroid's SPK-ID is 20000000 + its number; an
+// unnumbered one's, over 50000000, is the only number it has. A comet's
+// older id (1000012) would read back as an asteroid number.
+static int NObjFromSpkProm(int naif)
+{
+  return FBetween(naif, 20000001, 49999999) ? naif - 20000000 :
+    (naif > 50000000 ? naif : 0);
+}
+
+// The body a name or designation means: "Eros" is 433, "2010 KZ39" is
+// 50525165.
+flag FEphPromBodyFind(CONST char *sz, int *pnObj)
+{
+  char szWhy[256];
+  prometheia_error err;
+  int naif, n;
+
+  if (!FEphPromStart(S(szWhy)) ||
+    prometheia_engine_lookup(pephProm, sz, &naif, &err) != PROMETHEIA_OK)
+    return fFalse;
+  n = NObjFromSpkProm(naif);
+  if (n <= 0)
+    return fFalse;
+  *pnObj = n;
+  return fTrue;
+}
+
+// What a body is called: its name, or the designation of one without.
+flag FEphPromBodyName(int nObj, char *sz, int cch)
+{
+  char szT[256];
+  prometheia_object_entry oe;
+  prometheia_error err;
+
+  if (nObj <= 0 || !FEphPromStart(S(szT)))
+    return fFalse;
+  sprintf2(S(szT), "naif:%d", nObj > 20000000 ? nObj : nObj + 20000000);
+  if (prometheia_object_info(pephProm, szT, &oe, &err) != PROMETHEIA_OK)
+    return fFalse;
+  if (!FSzSet(oe.name) && !FSzSet(oe.designation))
+    return fFalse;
+  sprintf2(sz, cch, "%s", FSzSet(oe.name) ? oe.name : oe.designation);
+  return fTrue;
+}
+
+static flag FAsciiSz(CONST char *sz)
+{
+  for (; *sz; sz++)
+    if ((uchar)*sz >= 0x80)
+      return fFalse;
+  return fTrue;
+}
+
+// A star or deep sky object the engine's own catalog has: its name, its
+// magnitude (rStarNot where it has none) and its distance in AU (0.0 where
+// that is not known). The catalog is built in, so this needs no files.
+flag FEphPromStarData(CONST char *sz, char *szName, int cch, real *prMag,
+  real *prDist)
+{
+  prometheia_star ps;
+  prometheia_error err;
+  CONST char *pch = ps.name, *pchEnd;
+  int i;
+
+  if (prometheia_star_find(sz, &i, &err) != PROMETHEIA_OK ||
+    prometheia_star_info(i, &ps, &err) != PROMETHEIA_OK)
+    return fFalse;
+  if (szName != NULL) {
+    // A star with no proper name displays its designation in Greek letters
+    // and superscripts, which a chart's text cannot: its first name that
+    // is plain, or else the one it was asked for by.
+    if (FAsciiSz(ps.name))
+      sprintf2(szName, cch, "%s", ps.name);
+    else {
+      std::string str = sz;
+      for (pch = ps.names; *pch; pch = *pchEnd ? pchEnd + 1 : pchEnd) {
+        for (pchEnd = pch; *pchEnd && *pchEnd != '|'; pchEnd++)
+          ;
+        if (FAsciiSz(std::string(pch, pchEnd).c_str())) {
+          str.assign(pch, pchEnd);
+          break;
+        }
+      }
+      sprintf2(szName, cch, "%s", str.c_str());
+    }
+  }
+  if (prMag != NULL)
+    *prMag = isnan(ps.vmag) ? rStarNot : ps.vmag;
+  if (prDist != NULL)
+    *prDist = ps.parallax_mas > 0.0 ? 1000.0 / ps.parallax_mas * rPCToAU :
+      0.0;
+  return fTrue;
+}
+
+// The illuminated fraction, diameter in degrees and magnitude of a body,
+// as FSwissPlanetData() answers them, with rInvalid for what the engine
+// cannot say. Only where Prometheia is one of the sources selected. The
+// body and the settings are the cast's own question's (ephreq.h).
+flag FEphPromPhenomena(int ind, real jd, real *prPhase, real *prDiam,
+  real *prMag)
+{
+  char szWhy[256];
+  int rgisrc[cEphSrcBuiltIn], cisrc, isrc;
+  SWISSSPEC ss;
+  eph::Profile pf;
+  eph::Object obj;
+  prometheia_options opts;
+  prometheia_object po;
+  prometheia_phenomena pp;
+  prometheia_error err;
+
+  cisrc = CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn);
+  for (isrc = 0; isrc < cisrc; isrc++)
+    if (PephsrcGet(rgisrc[isrc]) == &ephsrcPrometheia)
+      break;
+  if (isrc >= cisrc || !FSwissPlanetSpec(ind, us.objCenter, &ss) ||
+    !FEphV4FromSwiss(&ss, &pf, &obj) || obj.kind != eph::kObjBody ||
+    !FEphPromOptions(&pf, &opts) || !FEphPromStart(S(szWhy)))
+    return fFalse;
+  po.kind = PROMETHEIA_OBJECT_BODY; po.id = obj.naif; po.token = NULL;
+  if (prometheia_calc_phenomena_ut(pephProm, &po, jd, &opts, &pp, &err) !=
+    PROMETHEIA_OK)
+    return fFalse;
+  *prPhase = isnan(pp.illuminated_fraction) ? rInvalid :
+    pp.illuminated_fraction;
+  *prDiam = isnan(pp.diameter_arcsec) ? rInvalid :
+    pp.diameter_arcsec / 3600.0;
+  *prMag = isnan(pp.magnitude) ? rInvalid : pp.magnitude;
+  return fTrue;
+}
+
 #endif // PROMETHEIA

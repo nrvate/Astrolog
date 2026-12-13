@@ -357,8 +357,20 @@ extern void EphPromDebugReset(void);
 extern CONST char *SzEphPromObjWhy(int obj);
 // The library's version, "0.7.3", for the credits.
 extern CONST char *SzEphPromVersion(void);
+// What the engine's catalogs know of a body or a star besides where it is
+// (ephprom.cpp): for the shared core, which asks whichever source casts.
+extern flag FEphPromBodyFind(CONST char *sz, int *pnObj);
+extern flag FEphPromBodyName(int nObj, char *sz, int cch);
+extern flag FEphPromStarData(CONST char *sz, char *szName, int cch,
+  real *prMag, real *prDist);
+extern flag FEphPromPhenomena(int ind, real jd, real *prPhase, real *prDiam,
+  real *prMag);
 #define cEphSrcPrometheia 1
 #else
+#define FEphPromBodyFind(sz, pnObj) fFalse
+#define FEphPromBodyName(nObj, sz, cch) fFalse
+#define FEphPromStarData(sz, szName, cch, prMag, prDist) fFalse
+#define FEphPromPhenomena(ind, jd, prPhase, prDiam, prMag) fFalse
 #define cEphSrcPrometheia 0
 #endif
 

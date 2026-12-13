@@ -109,7 +109,7 @@ PROMETHEIA_TEST_FLAGS := -DPROMETHEIA_HOME_DIR='"$(PROMETHEIA_HOME)"'
 # pkg-config to the submodule is exactly such a change). Each including
 # makefile calls the stamp below with its object dir: the dir
 # remembers the flags it was last built with, and a change -- or
-# pre-stamp objects with no record to compare -- deletes the three
+# pre-stamp objects with no record to compare -- deletes the
 # objects the flag can reach, before make has considered them. The
 # command is silent on success by design; its output is makefile text
 # the moment $(shell) returns it.
@@ -119,9 +119,10 @@ $(shell d='$(1)'; [ -n "$$d" ] || d=.; stamp="$$d/.prometheia-stamp"; \
   if [ -f "$$d/ephem.o" ] || [ -f "$$d/ephprom.o" ] || [ -f "$$d/qttest.o" ]; then \
     cur='$(PROMETHEIA_FLAGS)'; old=`cat "$$stamp" 2>/dev/null`; \
     if [ ! -f "$$stamp" ] || [ x"$$cur" != x"$$old" ]; then \
-      echo "Makefile.srcs: PROMETHEIA state changed; rebuilding ephprom.o ephem.o qttest.o in $$d" >&2; \
+      echo "Makefile.srcs: PROMETHEIA state changed; rebuilding ephprom.o ephem.o qttest.o astrolog.o calc.o in $$d" >&2; \
       rm -f "$$d/ephem.o" "$$d/ephprom.o" "$$d/qttest.o" \
-            "$$d/ephem.d" "$$d/ephprom.d" "$$d/qttest.d"; \
+            "$$d/ephem.d" "$$d/ephprom.d" "$$d/qttest.d" \
+            "$$d/astrolog.o" "$$d/calc.o" "$$d/astrolog.d" "$$d/calc.d"; \
     fi; \
   fi; \
   printf '%s\n' '$(PROMETHEIA_FLAGS)' > "$$stamp" 2>/dev/null || true)
