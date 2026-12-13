@@ -34,7 +34,8 @@
 set -e
 cd "$(dirname "$0")/.." || exit 1
 [ -x ./astrolog ] || { echo "build it first: make"; exit 1; }
-T=${TMPDIR:-/tmp}
+# A folder of its own: two checks at once, in two trees, shared the names.
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 AST="env -u DISPLAY ./astrolog"
 fail=0
 
@@ -168,9 +169,5 @@ else
   fail=1
 fi
 
-rm -f "$T/rt-A.as" "$T/rt-B.as" "$T/rt-F.as" "$T/rt-G.as" "$T/rt-H.as" \
-  "$T/rt-S.as" "$T/rt-S2.as" "$T/rt-ftok.txt" "$T/rt-gtok.txt" \
-  "$T/rt-expect.txt" "$T/rt-C.as" "$T/rt-C2.as" "$T/rt-c1.txt" \
-  "$T/rt-c2.txt"
 [ $fail = 0 ] && echo "PASS: settings round trip, all four legs" \
   || { echo "FAIL: settings round trip"; exit 1; }

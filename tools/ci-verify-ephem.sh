@@ -16,7 +16,7 @@
 # ephem/ ships. No sha256sum on macOS, so shasum there.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
-list=$here/tools/ephem-digests.txt
+list=${EPHEM_DIGESTS:-$here/tools/ephem-digests.txt}   # named by the selftest
 if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"
 else sum="shasum -a 256"; fi
 
@@ -32,16 +32,17 @@ dir=${1:?usage: ci-verify-ephem.sh <ephem directory> | --write}
 [ -d "$dir" ] || { echo "NO EPHEMERIS: $dir is not a directory"; exit 1; }
 [ -s "$list" ] || { echo "no digest list: $list"; exit 1; }
 bad=0; n=0
-while read -r want f; do
+while read -r want f || [ -n "$want" ]; do   # a last line with no newline too
   n=$((n + 1))
   if [ ! -f "$dir/$f" ]; then echo "EPHEMERIS INCOMPLETE: no $dir/$f"; bad=1; continue; fi
   got=$($sum < "$dir/$f" | cut -d' ' -f1)
   [ "$got" = "$want" ] || {
     echo "EPHEMERIS DAMAGED: $dir/$f is not the committed file ($(wc -c < "$dir/$f" | tr -d ' ') bytes)"; bad=1; }
 done < "$list"
-for p in "$dir"/*; do
+for p in "$dir"/* "$dir"/.[!.]*; do
+  [ -e "$p" ] || continue
   f=${p##*/}
-  grep -q "  $f\$" "$list" || { echo "NOT IN THE LIST: $p"; bad=1; }
+  sed 's/^[0-9a-f]*  //' "$list" | grep -qxF -- "$f" || { echo "NOT IN THE LIST: $p"; bad=1; }
 done
 [ "$bad" -eq 0 ] || {
   echo "== $dir is not what this tree ships. If ephem/ was changed on purpose,"

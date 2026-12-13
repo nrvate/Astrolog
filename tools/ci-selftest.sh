@@ -131,6 +131,15 @@ fi
 # The install round trip, when both binaries are here: install into a
 # scratch prefix, assert it, uninstall, assert that too.
 if [ -x ./astrolog ] && [ -x ./astrolog-qt ]; then
+  # A prefix with a space in it, as a home folder can have.
+  if make install PREFIX="$T/a b" >/dev/null 2>&1; then
+    expect 0 "installed: into a prefix with a space" tools/ci-assert-installed.sh "$T/a b/bin/astrolog"
+    expect 0 "desktop: a prefix with a space" tools/ci-assert-desktop.sh "$T/a b"
+    make uninstall PREFIX="$T/a b" >/dev/null 2>&1
+    expect 0 "uninstalled: a prefix with a space" tools/ci-assert-uninstalled.sh "$T/a b"
+  else
+    echo "WRONG install: make install into a prefix with a space failed"; fail=1
+  fi
   if make install PREFIX="$T/inst" >/dev/null 2>&1; then
     expect 0 "installed: a real install, run from / by path and by name" tools/ci-assert-installed.sh "$T/inst/bin/astrolog"
     expect 0 "desktop: a real install" tools/ci-assert-desktop.sh "$T/inst"
@@ -160,6 +169,10 @@ g "$G/prometheia" commit --no-verify -a -mtwo
 expect fail "submodule: at another commit" tools/ci-assert-submodule.sh "$G"
 git -C "$G" add prometheia 2>/dev/null
 expect 0    "submodule: the other commit, recorded" tools/ci-assert-submodule.sh "$G"
+git clone -q "$G/prometheia" "$T/other"
+expect 0    "submodule: PROMETHEIA_DIR at the recorded commit" env PROMETHEIA_DIR="$T/other" tools/ci-assert-submodule.sh "$G"
+git -C "$T/other" checkout -q HEAD~1
+expect fail "submodule: PROMETHEIA_DIR at another commit" env PROMETHEIA_DIR="$T/other" tools/ci-assert-submodule.sh "$G"
 mv "$G/prometheia/.git" "$T/promgit"
 expect fail "submodule: not checked out" tools/ci-assert-submodule.sh "$G"
 mv "$G/.git" "$T/supergit"
@@ -227,6 +240,16 @@ rm "$E/linux_p1900p2100.441"
 expect fail "verify-ephem: no DE441 cut" tools/ci-verify-ephem.sh "$E"
 ln "$T/ephem/linux_p1900p2100.441" "$E/"; : > "$E/extra.epm"
 expect fail "verify-ephem: a file the list does not name" tools/ci-verify-ephem.sh "$E"
+rm "$E/extra.epm"; : > "$E/.hidden"
+expect fail "verify-ephem: a hidden file" tools/ci-verify-ephem.sh "$E"
+rm "$E/.hidden"; echo x > "$E/seas_18xse1"
+expect fail "verify-ephem: a name that differs from a listed one by its dot" tools/ci-verify-ephem.sh "$E"
+rm "$E/seas_18xse1"
+# A list whose last line has no newline still asks for its last file.
+printf '%s' "$(cat tools/ephem-digests.txt)" > "$T/list"
+expect 0    "verify-ephem: a list with no final newline" env EPHEM_DIGESTS="$T/list" tools/ci-verify-ephem.sh "$E"
+last=$(tail -1 tools/ephem-digests.txt | sed 's/^[0-9a-f]*  //'); rm "$E/$last"
+expect fail "verify-ephem: and that file missing" env EPHEM_DIGESTS="$T/list" tools/ci-verify-ephem.sh "$E"
 expect fail "verify-ephem: no such directory" tools/ci-verify-ephem.sh "$T/nodir"
 
 # ci-verify-data.sh: what tools/package-macos.sh asks of the .app, which no
