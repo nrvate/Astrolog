@@ -24037,15 +24037,6 @@ static CONST char *SzEphCastSaysQt(int yea)
   return szEphSaidQt;
 }
 
-// Prometheia, answering, and saying what it runs without.
-static flag (*pfnPromSubmitQt)(EPHQUERY *);
-static flag FSubmitWarnQt(EPHQUERY *pq)
-{
-  flag f = pfnPromSubmitQt(pq);
-  SetEphSubmitWarn("the asteroid catalog 'x.epm' was not found");
-  return f;
-}
-
 // The user is told when the ephemeris selected could not be used and
 // another answered, once per cause; a date or a body handed on is how the
 // chain is meant to run, and says nothing.
@@ -24094,14 +24085,14 @@ static void TestEphNoticeQt()
 
   // An opened engine that lacks something, said once.
   SzEphCastSaysQt(1991);
-  pfnPromSubmitQt = ephsrcPrometheia.FSubmit;
-  ephsrcPrometheia.FSubmit = FSubmitWarnQt;
+  FEphParamSet(epPrometheiaCatalog, "x.epm");
   sz = SzEphCastSaysQt(1992);
-  Check(strstr(sz, "Ephemeris Prometheia: the asteroid catalog 'x.epm' was "
-    "not found.") != NULL, "what an open source lacks is said (\"%s\")", sz);
+  Check(strstr(sz, "Ephemeris Prometheia: ") != NULL && strstr(sz,
+    "'x.epm' was not found") != NULL && planet[oSun] != 0.0,
+    "what an open source lacks is said (\"%s\")", sz);
   sz = SzEphCastSaysQt(1993);
   Check(!FSzSet(sz), "once (\"%s\")", sz);
-  ephsrcPrometheia.FSubmit = pfnPromSubmitQt;
+  FEphParamSet(epPrometheiaCatalog, "");
 
   // Nothing answering: the engine's reason, in years; and the latch that
   // keeps an animation quiet does not swallow the next, different failure.

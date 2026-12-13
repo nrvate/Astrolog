@@ -1773,6 +1773,7 @@ static flag FSubmitProm(EPHQUERY *pq)
     SetEphSubmitWhy(szWhy);
     return fFalse;               // the walk asks the next source
   }
+  SetEphSubmitWarn(SzEphPromWarn());
 
   // The Delta T paired with THIS engine's Moon: rEphPromTidAcc is the
   // tidal term of the file it opened, which the server route has to
