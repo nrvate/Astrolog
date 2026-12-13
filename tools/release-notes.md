@@ -1,9 +1,18 @@
 ### Installing
 
-**Linux** — build it: `sudo apt install g++ make pkg-config libx11-dev
-qt6-base-dev qt6-websockets-dev`, then `make -j4`. The README lists the package names for
-Fedora, Rocky, Arch, openSUSE and Alpine, and `tools/build-check.sh`
-proves those commands on all twelve.
+**Linux** — build it:
+
+```sh
+sudo apt install g++ make pkg-config libx11-dev libzstd-dev qt6-base-dev \
+  qt6-websockets-dev
+git clone --recursive https://github.com/nrvate/Astrolog && cd Astrolog
+make -j4
+```
+
+The README lists the package names for Fedora, Rocky, Arch, openSUSE and
+Alpine, and `tools/build-check.sh` proves those commands on twelve
+distributions. The "Source code" archives below do not build: they lack the
+`prometheia/` submodule, which the clone brings.
 
 **Windows** — run `astrolog-<version>-setup.exe`. It installs to
 Program Files, adds a Start Menu entry and an Add/Remove Programs

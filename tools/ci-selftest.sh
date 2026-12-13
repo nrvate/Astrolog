@@ -268,6 +268,11 @@ expect fail "computes: a binary that does not exist" python3 tools/ci-verify-com
 # build-check.sh's grading of what a container printed, which needs no
 # container: Docker builds are by hand, and this is their whole verdict.
 bc() { printf "$1" | tools/build-check.sh --verdict; }
+expect 0    "build-check: README.md's packages, and the release notes'" tools/build-check.sh --readme
+sed 's/ libzstd-dev//' tools/release-notes.md > "$T/notes1"
+expect fail "build-check: release notes one package short" env NOTES="$T/notes1" tools/build-check.sh --readme
+sed 's/ --recursive//' tools/release-notes.md > "$T/notes2"
+expect fail "build-check: release notes that clone no submodule" env NOTES="$T/notes2" tools/build-check.sh --readme
 expect 0    "build-check: both sources and TLS" bc 'DEFAULT Chir: 16Can03\nPROMETHEIA Chir: 16Can03\nTLS 1 OpenSSL\n'
 expect fail "build-check: Prometheia reads 0Ari00" bc 'DEFAULT Chir: 16Can03\nPROMETHEIA Chir:  0Ari00\nTLS 1 OpenSSL\n'
 expect fail "build-check: no Prometheia line at all" bc 'DEFAULT Chir: 16Can03\nTLS 1 OpenSSL\n'

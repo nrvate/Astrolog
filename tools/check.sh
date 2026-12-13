@@ -73,6 +73,7 @@ gen() {   # a generated table still matches its generator
 # First, because everything below builds and tests whatever is in prometheia/.
 step "prometheia/ at its recorded commit" tools/ci-assert-submodule.sh
 step "ephem/ as committed"       tools/ci-verify-ephem.sh ephem
+step "install instructions agree" tools/build-check.sh --readme
 gen  "dialogs from astrolog.rc"  qtrcdlg.h   python3 tools/rc2qt.py astrolog.rc
 gen  "accelerators"              qtrcaccel.h python3 tools/rc_accel.py astrolog.rc
 gen  "command ids"               qtrccmd.h   python3 tools/rc_cmd.py astrolog.rc resource.h

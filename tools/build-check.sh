@@ -58,6 +58,12 @@ IMAGES='ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13
 # where "--readme" would find it empty.
 ALL_IMAGES=$IMAGES
 
+# A file's first command starting that way, with its continuation lines.
+instruction() {
+  awk -v w="$1" 'index($0, w) == 1 { on = 1 } on { c = sub(/ *\\$/, ""); sub(/^ */, "");
+    s = s (s == "" ? "" : " ") $0; if (!c) { print s; exit } }' "$2"
+}
+
 # The package names here and the ones README.md tells a user to install
 # are two copies of one fact, and the second copy was wrong: until
 # 2026-09-05 the README told Rocky and Alma users to install
@@ -79,6 +85,14 @@ check_readme() {
     | grep -vE '^#' | tr ' ' '\n' \
     | grep -E '^(g\+\+|gcc|gcc-c\+\+|make|pkg-config|pkgconf|pkgconf-pkg-config|libx11-dev|libX11-devel|libx11|libzstd-dev|libzstd-devel|zstd|zstd-dev|qt6-base|qt6-websockets|qt[56]?-?[a-z-]*dev[a-z]*)$' \
     | sort -u)
+  # The release notes repeat README.md's Debian line and its clone. They are a
+  # third copy: theirs lacked libzstd-dev and --recursive for six weeks.
+  for want in 'sudo apt install' 'git clone'; do
+    a=$(instruction "$want" README.md); b=$(instruction "$want" "${NOTES:-tools/release-notes.md}")
+    [ -n "$a" ] && [ "$a" = "$b" ] || {
+      echo "THE RELEASE NOTES' \"$want\" IS NOT README.md's:"
+      echo "   README.md:     $a"; echo "   release notes: $b"; return 1; }
+  done
   only_here=$(comm -23 <(printf '%s\n' "$ours") <(printf '%s\n' "$theirs"))
   only_there=$(comm -13 <(printf '%s\n' "$ours") <(printf '%s\n' "$theirs"))
   [ -z "$only_here$only_there" ] && { echo "== README package names match this script's"; return 0; }
