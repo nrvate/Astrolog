@@ -65,4 +65,5 @@
 -WF "Bitstream Vera Sans Mono" 18
 =WFa
 
-=X  ; Graphics chart
+; Not "=X": a console run of this file would open a window on the desktop of
+; whoever ran it. The caller asks for graphics where it wants them.
