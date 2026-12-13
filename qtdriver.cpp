@@ -9722,6 +9722,15 @@ void BeginQt()
 
 #ifdef QTTEST
   s_pfnMsgPrevQt = qInstallMessageHandler(MessageFilterQt);
+#ifdef Q_OS_LINUX
+  // The test build never opens on somebody's desktop by accident: a run that
+  // forgot the variables below put every dialog of the suite on the screen
+  // its user was working at (2026-12-12). Name a platform to have one.
+  if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_QPA_PLATFORMTHEME", "");
+  }
+#endif
 #endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   // Qt6 defaults to PassThrough, so a fractional screen scale is applied
