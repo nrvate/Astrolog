@@ -9136,11 +9136,14 @@ static void TestBodyNamesQt()
     f = FOutputSettings();
     FCloneSz(fFileOutSav ? baFileOutSav.constData() : NULL, &is.szFileOut);
     QFile file(QString::fromLocal8Bit(szPath));
-    if (file.open(QIODevice::ReadOnly))
+    // As text: Windows ends the line with a carriage return too.
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text))
       ba = file.readAll();
     file.remove();
+    i = ba.indexOf("77777777");
     Check(f && ba.contains("77777777\n") && !ba.contains("\"???\""),
-      "a name that was not found is not saved as the user's");
+      "a name that was not found is not saved as the user's (\"%s\")",
+      i < 0 ? "not there" : ba.mid(i, 24).simplified().constData());
   }
 
   ResetCustomSlotQt(iobj);
