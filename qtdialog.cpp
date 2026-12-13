@@ -4925,16 +4925,26 @@ void ShowCommandLineDialogQt()
 
 // About, equivalent to Windows' DlgAbout.
 
-// The credits and license text Windows' dlgAbout carries, verbatim.
-// Astrolog's license requires these notices stay with the program, so
-// they cannot be trimmed to a version number.
+// The credits and license text Windows' dlgAbout carries, verbatim but for
+// what computes the positions, which here is Prometheia before the Swiss
+// Ephemeris (ShowAboutDialogQt() adds its version). Astrolog's
+// license requires these notices stay with the program, so they cannot be
+// trimmed to a version number.
 
 static CONST char *rgszAboutQt[] = {
   "By Walter D. Pullen (Astara@msn.com)",
   "Astrolog Website: http://www.astrolog.org/astrolog.htm",
   "Astrolog Website mirror: http://www.magitech.com/astrolog/astrolog.htm",
   "",
+#ifdef PROMETHEIA
+  "Positions are computed by 'Ephemeris Prometheia' by default, licensed",
+  "under the GNU GPL version 2 or later, from JPL DE441 data:",
+  "https://github.com/nrvate/ephemeris-prometheia",
+  "House cusps, and the positions it does not have: ephemeris",
+  "databases and calculation routines are from the library",
+#else
   "Main ephemeris databases and calculation routines are from the library",
+#endif
   "'Swiss Ephemeris' by Astrodienst AG, subject to license for Swiss",
   "Ephemeris Free Edition at http://www.astro.com/swisseph.",
   "",
@@ -4977,6 +4987,16 @@ void ShowAboutDialogQt()
   plabelVer->setFont(fontBold);
   playout->addWidget(plabelVer);
   playout->addWidget(new QLabel(QString("Released %1").arg(szDateCore)));
+#ifdef PROMETHEIA
+  {
+    QLabel *plabelProm = new QLabel(QString("Ephemeris Prometheia %1, built "
+      "into this program").arg(QString::fromLatin1(SzEphPromVersion())));
+    plabelProm->setObjectName("PrometheiaLibrary");
+    plabelProm->setTextFormat(Qt::PlainText);
+    plabelProm->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    playout->addWidget(plabelProm);
+  }
+#endif
 #ifdef SWISS
   // Which Swiss Ephemeris computed the charts, and from where, so a bug
   // report can say. The library names the file its code is in through

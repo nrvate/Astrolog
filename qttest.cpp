@@ -751,14 +751,16 @@ static void TestAboutSwissQt()
   // swe_get_library_path() terminates a path of AS_MAXCH bytes at
   // s[AS_MAXCH], one past the buffer size swephexp.h documents.
   char szVer[AS_MAXCH], szPath[AS_MAXCH + 1];
-  QString strGot;
+  QString strGot, strAll;
   flag fFound = fFalse;
 
   Group("About names the Swiss Ephemeris");
   swe_version(szVer);
   swe_get_library_path(szPath);
-  DriveModalQt(ShowAboutDialogQt, [&strGot, &fFound](QWidget *pw) {
+  DriveModalQt(ShowAboutDialogQt, [&strGot, &strAll, &fFound](QWidget *pw) {
     QLabel *plabel = pw->findChild<QLabel *>("SwissLibrary");
+    for (QLabel *pl : pw->findChildren<QLabel *>())
+      strAll += pl->text() + "\n";
     if (plabel != NULL) {
       fFound = fTrue;
       strGot = plabel->text();
@@ -782,6 +784,17 @@ static void TestAboutSwissQt()
   Check(strGot == strExpected, "the About Swiss line says \"%s\", "
     "wanted \"%s\"", strGot.toLocal8Bit().constData(),
     strExpected.toLocal8Bit().constData());
+  // What computes the positions is said, and the Swiss credit is whole.
+  Check(strAll.contains("'Swiss Ephemeris' by Astrodienst AG, subject to "
+    "license for Swiss\nEphemeris Free Edition at "
+    "http://www.astro.com/swisseph."), "About carries the Swiss Ephemeris "
+    "credit in full");
+#ifdef PROMETHEIA
+  Check(strAll.contains(QString("Ephemeris Prometheia %1").arg(
+    SzEphPromVersion())) && strAll.contains("GPL version 2 or later") &&
+    !strAll.contains("Main ephemeris"), "and names Ephemeris Prometheia, its "
+    "version and its license, as what computes positions");
+#endif
 }
 
 

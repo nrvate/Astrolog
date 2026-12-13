@@ -62,9 +62,11 @@ _pv           ; Converse progress/directions   [=pv is converse]
 
 ; FILE PATHS (-Yi1 through -Yi9):
 ; Extra directories to search for any file Astrolog opens: chart files,
-; fonts, atlas data, and the Swiss Ephemeris. A relative path here is
-; relative to the PROGRAM'S OWN directory, not the one you happen to be
-; in, so these keep working wherever Astrolog is started from.
+; fonts, atlas data, and ephemeris files: the JPL planets files and the
+; asteroid catalog Ephemeris Prometheia computes positions from, and the
+; Swiss Ephemeris files behind it. A relative path here is relative to the
+; PROGRAM'S OWN directory, not the one you happen to be in, so these keep
+; working wherever Astrolog is started from.
 ;
 ; You do not have to list the ephemeris first, or at all when it sits
 ; beside the program. Astrolog checks each of these for actual ephemeris
