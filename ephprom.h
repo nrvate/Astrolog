@@ -93,6 +93,11 @@ CONST char *SzEphPromCatalogUsed(void);
 // (esFailed); never esConnecting, which is the remote source's.
 flag FEphPromStart(char *szWhy, int cch);
 void EphPromStop(void);
+
+// What the open engine is doing without: each optional file (catalog,
+// perturbers, planets for other years) that was not found or did not open,
+// and why; "" for nothing. The engine answers the rest.
+CONST char *SzEphPromWarn(void);
 int NEphPromState(char *sz, int cch);
 
 // 3.4's question block, in the host-side form the internal layer

@@ -500,7 +500,7 @@ int main(int argc, char **argv) {
   {
     struct { int32_t n, naif; } const rgast[] = {
       {433, 20000433}, {136199, 20136199}, {20136199, 20136199},
-      {50525165, 50525165}, {54667839, 54667839}};
+      {50525165, 50525165}, {54667839, 54667839}, {134340, 9}, {20134340, 9}};
     for (const auto &a : rgast) {
       eph::Object o;
       Check(eph::swiss::ObjectFromSwiss(SE_AST_OFFSET + a.n, -1, 0, &o) &&

@@ -22570,6 +22570,256 @@ LStop:
 #endif
 }
 
+// Whole charts cast through Prometheia's library alone, held to the same
+// charts cast from Swiss: everything the user reads off a chart (longitude,
+// latitude, the three rates, the place in space) in every setting that
+// changes what is asked. The comparison is of CastChart()'s own arrays, so
+// it covers the host's half too, which nothing with the shipped data did:
+// the zodiac offsets were dropped for every planet from 2026-10-25 to
+// 2026-12-12, in every ayanamsa Astrolog spells as an offset, because the
+// legs above set the offsets to zero and the live server group, which casts
+// charts, needs another project's checkout.
+
+static void TestPrometheiaCastQt()
+{
+#ifdef PROMETHEIA
+  static EPHSNAPSHOT snS, snP;
+  CONST int iM31 = 130;
+  CI ciSav = ciCore, ciMainSav = ciMain;
+  QByteArray baChainSav(SzSet(us.szEphemSource));
+  flag rgfIgn[objMax], fNoEphFileSav = is.fNoEphFile;
+  char szWhy[cchSzMax];
+  int i, iScen, iW, iWS, iSp, iSpS, cObjP;
+  real rSep, rSepS, rSp, rSpS, rD, rLat, rLen, rPt, r;
+
+  Group("Prometheia, whole charts");
+  if (!FEphPromAvailable(S(szWhy)) || !FEphPromStart(S(szWhy))) {
+    // The files ship with the program, so this is a failure and not a skip.
+    Check(fFalse, "the shipped files open (%s)", szWhy);
+    return;
+  }
+  for (i = 0; i < objMax; i++)
+    rgfIgn[i] = ignore[i];
+  {
+    Borrow bSid(us.fSidereal, fFalse), bSid2(us.fSidereal2, fFalse);
+    Borrow bZoff(us.rZodiacOffset, 0.0), bZall(us.rZodiacOffsetAll, 0.0);
+    Borrow bCent(us.objCenter, (int)oEar), bTopo(us.fTopoPos, fFalse);
+    Borrow bNode(us.fTrueNode, fFalse), bNat(us.fNaturalNode, fFalse);
+    Borrow bTrue(us.fTruePos, fFalse), bNut(us.fNoNutation, fFalse);
+    Borrow bStar(us.fStar, fTrue), bProg(us.fProgress, fFalse);
+    Borrow bTyp(rgTypSwiss[0], 0), bObj(rgObjSwiss[0], 0);
+    Borrow bPnt(rgPntSwiss[0], 0), bFlg(rgFlgSwiss[0], 0);
+
+    for (iScen = 0; iScen < 14; iScen++) {
+      CONST char *szScen = "";
+      flag fLilCenter = fFalse;
+
+      us.fSidereal = us.fSidereal2 = us.fTopoPos = us.fTrueNode =
+        us.fNaturalNode = us.fTruePos = us.fNoNutation = fFalse;
+      us.rZodiacOffset = us.rZodiacOffsetAll = 0.0;
+      us.objCenter = oEar;
+      // The planets, Chiron, the four asteroids, the nodes, Lilith, the
+      // Uranians and two stars. Not the dwarfs: Swiss's files and JPL's orbits
+      // are different solutions for those, up to 26" apart a century out.
+      for (i = 0; i < objMax; i++)
+        ignore[i] = !(i <= oLil || FBetween(i, uranLo + 1, uranHi) ||
+          i == starLo || i == iM31);
+      OraclePinUtQt(2026, 6, 1, 12.0);
+      ciCore.lon = 122.3; ciCore.lat = 47.6;
+      switch (iScen) {
+      case 0: szScen = "geocentric"; break;
+      case 1: szScen = "sidereal"; us.fSidereal = fTrue; break;
+      case 2: szScen = "sidereal with an offset, as Lahiri is";
+        us.fSidereal = fTrue; us.rZodiacOffset = 0.88; break;
+      case 3: szScen = "an offset on every position (-Ys)";
+        us.rZodiacOffsetAll = 5.0; break;
+      case 4: szScen = "sidereal on the solar system plane, offset";
+        us.fSidereal = us.fSidereal2 = fTrue; us.rZodiacOffset = 0.88; break;
+      case 5: szScen = "heliocentric"; us.objCenter = oSun; break;
+      case 6: szScen = "topocentric"; us.fTopoPos = fTrue; break;
+      case 7: szScen = "centred on Mars"; us.objCenter = oMar; break;
+      case 8: szScen = "true node"; us.fTrueNode = fTrue; break;
+      case 9: szScen = "natural Lilith"; us.fNaturalNode = fTrue; break;
+      case 10: szScen = "true positions, no nutation";
+        us.fTruePos = us.fNoNutation = fTrue; break;
+      case 11: szScen = "centred on Lilith"; us.objCenter = oLil;
+        fLilCenter = fTrue; break;
+      case 12: szScen = "1905"; OraclePinUtQt(1905, 3, 3, 6.0); break;
+      case 13: szScen = "2095"; OraclePinUtQt(2095, 9, 9, 18.0); break;
+      }
+      AdjustRestrictions();
+      EphSourceSet("swiss");
+      CastChart(0);
+      SnapshotEphQt(&snS);
+      is.fNoEphFile = fFalse;
+      EphSourceSet("prometheia");
+      CastChart(0);
+      SnapshotEphQt(&snP);
+
+      // M31 has no parallax, so no distance: seen from a point whose own
+      // vector the chart subtracts, distance 0 put it anywhere.
+      rD = RSepArcsecQt(snS.rgobj[iM31], snS.rgalt[iM31], snP.rgobj[iM31],
+        snP.rgalt[iM31]);
+      Check(rD < 5.0 && snS.rgalt[iM31] != 0.0, "%s: Andromeda within 5\" of "
+        "Swiss (%.3f\")", szScen, rD);
+      // Every body was answered by this source: with nothing behind it, one
+      // it does not answer reads 0Ari00, which the separations below catch
+      // unless both sides read it.
+      for (i = cObjP = 0; i < objMax; i++)
+        if (!ignore[i] && (snS.rgobj[i] != 0.0 || snS.rgalt[i] != 0.0))
+          cObjP++;
+      Check(cObjP >= 28, "%s: the chart holds the objects this is about "
+        "(%d)", szScen, cObjP);
+      // Lilith as a centre moves the near points by tens of arcseconds for
+      // a distance a few tens of km apart, so that chart is the star's.
+      if (fLilCenter)
+        continue;
+      // Two models of one quantity: 7" here, 15" with room.
+      if (us.fNaturalNode) {
+        rD = RSepArcsecQt(snS.rgobj[oLil], snS.rgalt[oLil], snP.rgobj[oLil],
+          snP.rgalt[oLil]);
+        Check(rD < 15.0 && snP.rgobj[oLil] != 0.0, "%s: within 15\" of Swiss "
+          "(%.3f\")", szScen, rD);
+        snP.rgobj[oLil] = snS.rgobj[oLil]; snP.rgalt[oLil] = snS.rgalt[oLil];
+        snP.rgdiralt[oLil] = snS.rgdiralt[oLil];
+        snP.rgdirlen[oLil] = snS.rgdirlen[oLil];
+        snP.rgpt[oLil] = snS.rgpt[oLil];
+      }
+      snP.rgobj[iM31] = snS.rgobj[iM31]; snP.rgalt[iM31] = snS.rgalt[iM31];
+      rSep = RMaxSepEphQt(&snS, &snP, fTrue, &iW, &rSp, &iSp);
+      rSepS = RMaxSepEphQt(&snS, &snP, fFalse, &iWS, &rSpS, &iSpS);
+      // The other two rates, and the distance, relative to itself.
+      rLat = rLen = rPt = 0.0;
+      for (i = 0; i <= uranHi; i++) {
+        if (ignore[i] || FNodal(i))
+          continue;
+        r = RAbs(snS.rgdiralt[i] - snP.rgdiralt[i]); rLat = Max(rLat, r);
+        r = RAbs(snS.rgdirlen[i] - snP.rgdirlen[i]); rLen = Max(rLen, r);
+        rD = RLength3(snS.rgpt[i].x, snS.rgpt[i].y, snS.rgpt[i].z);
+        r = RLength3(snP.rgpt[i].x, snP.rgpt[i].y, snP.rgpt[i].z);
+        r = rD > 0.0 ? RAbs(r - rD) / rD : 0.0; rPt = Max(rPt, r);
+      }
+      printf("  %-46.46s main %6.3f\" (%s) small %6.3f\" (%s) rates %.1e "
+        "%.1e %.1e dist %.1e\n", szScen, rSep, iW >= 0 ? szObjName[iW] : "-",
+        rSepS, iWS >= 0 ? szObjName[iWS] : "-", Max(rSp, rSpS), rLat, rLen,
+        rPt);
+      Check(rSep <= 0.5, "%s: planets and points within 0.5\" of Swiss "
+        "(%.4f\", %s)", szScen, rSep, iW >= 0 ? szObjName[iW] : "-");
+      Check(rSepS <= 1.5, "%s: small bodies and stars within 1.5\" of Swiss "
+        "(%.4f\", %s)", szScen, rSepS, iWS >= 0 ? szObjName[iWS] : "-");
+      Check(rSp <= 3e-4 && rSpS <= 3e-4 && rLat <= 3e-4, "%s: daily motion "
+        "within 3e-4 degrees of Swiss (%.2e %s, %.2e %s, latitude %.2e)",
+        szScen, rSp, iSp >= 0 ? szObjName[iSp] : "-", rSpS,
+        iSpS >= 0 ? szObjName[iSpS] : "-", rLat);
+      Check(rLen <= 1e-5 && rPt <= 1e-5, "%s: distance within 1e-5 of "
+        "itself, its rate within 1e-5 AU/day (%.2e, %.2e)", szScen, rPt,
+        rLen);
+    }
+  }
+
+  for (i = 0; i < objMax; i++)
+    ignore[i] = rgfIgn[i];
+  AdjustRestrictions();
+  ciCore = ciSav; ciMain = ciMainSav;
+  is.fNoEphFile = fNoEphFileSav;
+  EphSourceSet(baChainSav.constData());
+  EphPromStop();
+  CastChart(1);
+#endif
+}
+
+
+// The engine's files, when they are not all in order: an optional one that
+// is missing or damaged costs what it holds and not the planets, and a file
+// replaced while the engine is open is noticed.
+
+static void TestPrometheiaFilesQt()
+{
+#ifdef PROMETHEIA
+  QTemporaryDir dir;
+  QString strEphem, strBad, strAuto;
+  QByteArray baPath2(SzSet(us.rgszPath[1]));
+  char szWhy[cchSzMax], szPath[cchSzMax * 2];
+  static CONST int rgiep[3] = {epPromCatalog, epPromPerturbers,
+    epPromLongspan};
+  EPHQUERY eq;
+  int rgisrc[1], i;
+  real jd = 2461193.0, r1, r2, r3, r4, r5, r6;
+
+  Group("Prometheia, files");
+  for (i = 0; i < cepPromParam; i++)
+    EphPromSetParam(i, "");
+  if (!FEphPromStart(S(szWhy)) ||
+    !FEphPromFindFile("linux_p1900p2100.441", S(szPath))) {
+    Check(fFalse, "the shipped files open (%s)", szWhy);
+    return;
+  }
+  Check(*SzEphPromWarn() == chNull, "with the shipped files, nothing is left "
+    "out (\"%s\")", SzEphPromWarn());
+  strEphem = QFileInfo(QString::fromLocal8Bit(szPath)).absolutePath();
+  rgisrc[0] = IEphSrcFromKey("prometheia");
+  strBad = dir.filePath("damaged.bin");
+  {
+    QFile file(strBad);
+    Check(file.open(QIODevice::WriteOnly) && file.write(QByteArray(5000, 'x'))
+      == 5000, "a damaged file to try");
+  }
+  for (i = 0; i < 6; i++) {
+    CONST char *szKey = rgephparam[IepOfSrc("prometheia", rgiep[i / 2])].
+      ep.szKey;
+
+    EphPromSetParam(rgiep[i / 2], i & 1 ?
+      strBad.toLocal8Bit().constData() : "/no/such/file");
+    EphQueryInit(&eq, jd);
+    FEphQueryAdd(&eq, oSun, 0, oEar, NULL);
+    Check(FEphSubmitChain(&eq, rgisrc, 1) && FEphRead(&eq, oSun, &r1, &r2,
+      &r3, &r4, &r5, &r6), "a %s %s file leaves the Sun computed", i & 1 ?
+      "damaged" : "missing", szKey);
+    Check(strstr(SzEphPromWarn(), i & 1 ? "did not open" : "was not found") !=
+      NULL, "and the source says what it is doing without (\"%.120s\")",
+      SzEphPromWarn());
+    EphPromSetParam(rgiep[i / 2], "");
+  }
+
+  // A damaged DE440 in a -Yi folder, where an empty field looks first.
+  strAuto = dir.filePath("linux_p1550p2650.440");
+  QFile::copy(strBad, strAuto);
+  FCloneSz(dir.path().toLocal8Bit().constData(), &us.rgszPath[1]);
+  Check(FEphPromStart(S(szWhy)), "a damaged planets file found by default "
+    "gives way to the shipped one (%s)", szWhy);
+  FCloneSz(baPath2.constData(), &us.rgszPath[1]);
+  EphPromSetParam(epPromEphemeris, strBad.toLocal8Bit().constData());
+  Check(!FEphPromStart(S(szWhy)) && strstr(szWhy, "damaged.bin") != NULL,
+    "but one that was asked for by name fails, and is named (%.160s)", szWhy);
+  EphPromSetParam(epPromEphemeris, "");
+
+  // A path too long for the buffer is not found, rather than cut short.
+  {
+    char szShort[8];
+    Check(!FEphPromFindFile("astrolog-bodies.epm", S(szShort)),
+      "a path longer than its buffer is refused");
+  }
+
+  // Replacing the catalog under an open engine.
+  {
+    QString strCat = dir.filePath("cat.epm");
+    Check(QFile::copy(strEphem + "/astrolog-bodies.epm", strCat),
+      "a catalog to replace");
+    EphPromSetParam(epPromCatalog, strCat.toLocal8Bit().constData());
+    Check(FEphPromStart(S(szWhy)) && *SzEphPromWarn() == chNull, "opens (%s)",
+      SzEphPromWarn());
+    QFile::remove(strCat);
+    QFile::copy(strBad, strCat);
+    QThread::msleep(1100);      // Looked at no more than once a second.
+    Check(FEphPromStart(S(szWhy)) && strstr(SzEphPromWarn(), "did not open")
+      != NULL, "a catalog replaced on disk is opened again (\"%.120s\")",
+      SzEphPromWarn());
+    EphPromSetParam(epPromCatalog, "");
+  }
+  EphPromStop();
+#endif
+}
+
 static void TestEphSrvLiveQt()
 {
   flag fNoEphFileSav = is.fNoEphFile, fPopSav = FNoPopupQt(),
@@ -25617,6 +25867,8 @@ static CONST QTTESTENTRY rgqttestQt[] = {
   {"ephem-registry",       TestEphemRegistryQt},
   {"ephem-no-source",      TestEphNoSourceQt},
   {"prometheia",           TestPrometheiaQt},
+  {"prometheia-casts",     TestPrometheiaCastQt},
+  {"prometheia-files",     TestPrometheiaFilesQt},
   {"chart-list",           TestChartListFilterQt},
   {"info-time",            TestChartInfoTimeQt},
   {"info-coord",           TestChartInfoCoordQt},
