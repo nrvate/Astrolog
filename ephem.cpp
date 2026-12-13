@@ -529,7 +529,7 @@ void SzEphRowEmpty(int iep, flag fLong, char *sz, int cch)
   if (iep == iepRowPath)
     sprintf2(sz, cch, "%s", !fLong ? "empty: the program's own folder" :
       "Left empty, the program's own folder and the current folder are "
-      "searched, and any other folders the settings name (-Yi).");
+      "searched, and any other folders your settings name.");
 #ifdef SWISS
   else if (iep == epJplFile) {
     // The file it will be, found, or that it is not there -- not the
@@ -637,6 +637,22 @@ static void SzEphTestReason(CONST char *szCap, char *sz, int cch)
   }
   sprintf2(sz, cch, "%s", szCap);
 }
+
+#ifdef SWISS
+// The JPL file in use by name, and whether it is there. An empty setting
+// is the first default found.
+static flag FEphJplFile(char *szName, int cch)
+{
+  CONST char *pchF = SzSet(us.rgszEphParam[epJplFile]), *pch;
+  char szT[cchSzMax];
+
+  for (pch = pchF + CchSz(pchF); pch > pchF && pch[-1] != chDirSep &&
+    pch[-1] != '/'; pch--)
+    ;
+  sprintf2(szName, cch, "%s", FSzSet(pch) ? pch : SzJplFileDefault());
+  return FSwissFindFile(szName, S(szT));
+}
+#endif
 
 static CONST char *SzEphTestMoment()
 {
@@ -798,13 +814,16 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
   // back and the selection still does not work. Name what was looked for.
   if (fSubst) {
     if (FEqSz(szKey, "jpl")) {
-      CONST char *pchF = SzSet(us.rgszEphParam[epJplFile]), *pchB;
-      for (pchB = pchF + CchSz(pchF); pchB > pchF && pchB[-1] != chDirSep &&
-        pchB[-1] != '/'; pchB--)
-        ;
-      sprintf2(S(szT), "The JPL file %s is not in the folders searched, so "
+      char szFile[cchSzMax];
+      flag fThere = FEphJplFile(S(szFile));
+      // There, and it gave nothing: which of these it is, the library does
+      // not say.
+      sprintf2(S(szT), fThere ? "The JPL file %s was found but gave no "
+        "position: it is damaged, is not a JPL DE file, or does not cover "
+        "this date. The Sun and Moon came from the Swiss Ephemeris files "
+        "instead" : "The JPL file %s is not in the folders searched, so "
         "the Sun and Moon came from the Swiss Ephemeris files instead",
-        FSzSet(pchB) ? pchB : SzJplFileDefault());
+        szFile);
     } else
       sprintf2(S(szT), "%s", "No Swiss Ephemeris planet file is in the "
         "folders searched, so the Sun and Moon came from the Moshier "
@@ -819,7 +838,10 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
     // error); otherwise the source's own warning; otherwise why the walk
     // got nothing from it, without the walk's "key (...)" wrapping.
     nState = pes->State(S(szWhy));
-    if (nState != esReady && FSzSet(szWhy)) {
+    if (nState == esConnecting)
+      EphTestAdd(sz, cch, "The server has not answered, and the test stopped "
+        "waiting for it. Check the address, or try again later");
+    else if (nState != esReady && FSzSet(szWhy)) {
       // The server's state reads "Ephemeris Server <addr>: retry in Ns --
       // <error>"; the retry is the live connection's business, not this
       // test's, which drops it afterwards.
@@ -927,7 +949,8 @@ void SzEphDialogStatus(CONST char *szKey, flag fTyped, int nTick, char *sz,
   }
   if (!pes->FAvailable(S(szState))) {
     EphTestAdd(sz, cch, szState);
-    EphTestAdd(sz, cch, "Pick another ephemeris");
+    if (!FEphSourceBuilt(szKey))
+      EphTestAdd(sz, cch, "Pick another ephemeris");
     return;
   }
   SzEphChainHead(us.szEphemSource, S(szHead));
@@ -935,6 +958,23 @@ void SzEphDialogStatus(CONST char *szKey, flag fTyped, int nTick, char *sz,
     sprintf2(sz, cch, "%s", "Press Test to check that it works.");
     return;
   }
+#ifdef SWISS
+  // JPL with no file casts every chart from the Swiss files and says it is
+  // ready. Looked for once in two seconds, not at every tick: the folder
+  // can be on a network.
+  if (FEqSz(szKey, "jpl")) {
+    static char szFile[cchSzMax];
+    static flag fThere = fTrue;
+    if (nTick % 8 == 0 || *szFile == chNull)
+      fThere = FEphJplFile(S(szFile));
+    if (!fThere) {
+      sprintf2(sz, cch, "In use, and failing: the JPL file %s is not in the "
+        "folders searched, so charts come from the Swiss Ephemeris files.",
+        szFile);
+      return;
+    }
+  }
+#endif
   nState = pes->State(S(szState));
   if (nState == esConnecting)
     sprintf2(sz, cch, "In use. %s%.*s", szState, nTick % 3 + 1, "...");
@@ -1080,7 +1120,9 @@ void EphShadowFromChain(flag *pfFiles, int *pnSwiss, flag *pfMatrix)
 // idempotent, not a reset.
 
 // The chain the Ephemeris Settings dialog writes for the source picked in
-// it: the default chain when that source heads it, so picking Prometheia
+// it: the one in force when that source already heads it, since an OK that
+// changed nothing must not (it cut "server,swiss" to "server"); the default
+// chain when the source heads that, so picking Prometheia
 // keeps the Swiss Ephemeris behind it for the years and bodies it cannot
 // answer; the source alone otherwise. OK used to write the key alone, and
 // the default chain was reported as "more than one source" that OK would
@@ -1090,20 +1132,27 @@ CONST char *SzEphSourceForKey(CONST char *szKey)
 {
   char szHead[cchSzDef];
 
+  SzEphChainHead(us.szEphemSource, S(szHead));
+  if (FEqSz(szKey, szHead))
+    return us.szEphemSource;
   SzEphChainHead(SzEphSourceDefault(), S(szHead));
   return FEqSz(szKey, szHead) ? SzEphSourceDefault() : szKey;
 }
 
-// Does the current chain name more than one source in a way the dialog
-// cannot show -- anything but one source, or the default chain?
-flag FEphChainBeyondDialog()
+// Is this source one this build has, whatever its settings? A server with
+// an address that cannot be used is: it is the address that is wrong, and
+// the page has to stay open to correct it.
+flag FEphSourceBuilt(CONST char *szKey)
 {
-  int rgisrc[cEphSrcBuiltIn];
+  EPHSRCDEF *pes = PephsrcGet(IEphSrcFromKey(szKey));
+  char szT[cchSzMax];
 
-  return CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn) > 1 &&
-    !FEqSz(SzSet(us.szEphemSource), SzEphSourceDefault());
+  if (pes == NULL)
+    return fFalse;
+  if (FEqSz(szKey, "server"))
+    return PephtransGet() != NULL;
+  return pes->FAvailable(S(szT));
 }
-
 
 void EphSourceSet(CONST char *szChain)
 {

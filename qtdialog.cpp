@@ -5615,6 +5615,7 @@ LAgain:
 #define cEphParamRowQt 5
 
 extern void EphSrvFinalizeQt();
+extern flag FEphSrvUrlQt(CONST QString &, QString *);
 
 
 // Ephemeris Settings, transcribed from dlgEphem.
@@ -5829,12 +5830,14 @@ void ShowEphemDialogQt()
   auto ShowSource = [&]() {
     QByteArray baKey = strKey.toUtf8();
     EPHSRCDEF *pephsrc = PephsrcGet(IEphSrcFromKey(baKey.constData()));
-    char szEmpty[cchSzMax], szWhyT[cchSzMax];
+    char szEmpty[cchSzMax];
     int iR;
-    // A source this build cannot use shows no rows -- nothing typed into
+    // A source this build has not got shows no rows -- nothing typed into
     // them could make it work -- and cannot be OKed, or every chart would
-    // be cast through it and fail. The list keeps it, with its reason.
-    flag fAvail = pephsrc != NULL && pephsrc->FAvailable(S(szWhyT));
+    // be cast through it and fail. The list keeps it, with its reason. One
+    // whose own setting is wrong, a server's address, is not that: its
+    // rows are where to put it right.
+    flag fAvail = pephsrc != NULL && FEphSourceBuilt(baKey.constData());
 
     cRow = !fAvail ? 0 :
       CEphDialogRowsOf(baKey.constData(), rgiepRow, cEphParamRowQt);
@@ -5942,7 +5945,7 @@ void ShowEphemDialogQt()
       QObject::connect(rgpeRow[i], &QLineEdit::textChanged, &dlg,
         [&, iRow](CONST QString &str) {
         if (iRow < cRow)
-          rgstrVal[rgiepRow[iRow]] = str;
+          rgstrVal[rgiepRow[iRow]] = str.trimmed();
         // A Test result is about what WAS typed: take it down now.
         fHold = fFalse;
         RefreshStatus();
@@ -5970,9 +5973,15 @@ void ShowEphemDialogQt()
             strSel = fi.fileName();
         } else
           strStart = StrLastDirQt("Browse");
+        // Only what this row can read.
+        int iepB = iRow < cRow ? rgiepRow[iRow] : -1;
         QFileDialog dlgF(&dlg, fDir ? "Ephemeris Folder" : "Browse", strStart,
-          fDir ? QString() : QString("Ephemeris Files (*.se1 *.eph *.bsp "
-          "*.epm *.4[0-9][0-9]);;All Files (*)"));
+          fDir ? QString() : QString(
+          iepB == epPrometheiaCatalog ? "Asteroid Catalogs (*.epm)" :
+          iepB == epPrometheiaPerturbers ? "SPICE Kernels (*.bsp)" :
+          iepB == epJplFile ? "JPL Ephemeris Files (*.eph *.4[0-9][0-9])" :
+          "JPL Ephemeris Files (*.bsp *.eph *.4[0-9][0-9])") +
+          ";;All Files (*)");
         dlgF.setFileMode(fDir ? QFileDialog::Directory :
           QFileDialog::ExistingFile);
         if (fDir)
@@ -5993,14 +6002,6 @@ void ShowEphemDialogQt()
   }
   ShowSource();
 
-  // A setting that names more than one source -- a chain from a settings
-  // file -- is said once, since OK will keep only the one picked here.
-  if (plStatus != NULL && FEphChainBeyondDialog()) {
-    plStatus->setText(QString("Your settings name more than one source "
-      "(%1). OK keeps only the ephemeris selected here.")
-      .arg(QString::fromUtf8(SzSet(us.szEphemSource))));
-    fHold = fTrue;
-  }
   QTimer timStatus(&dlg);
   QObject::connect(&timStatus, &QTimer::timeout, &dlg, [&]() {
     nTick++;
@@ -6084,7 +6085,18 @@ void ShowEphemDialogQt()
 
   PrepareDialogQt(&dlg);
   FocusDialogQt(plist);
-  flag fAccepted = dlg.exec() == QDialog::Accepted;
+  flag fAccepted;
+  for (;;) {
+    QString strErr;
+    fAccepted = dlg.exec() == QDialog::Accepted;
+    // An address that is not one is not saved: every chart would fail on it.
+    if (!fAccepted || strKey != "server" ||
+      FEphSrvUrlQt(rgstrVal[epServerUrl], &strErr))
+      break;
+    QMessageBox::warning(gi.qwind, szAppName, strErr + ". Enter a host name, "
+      "with a port if it needs one, such as \"localhost:47190\", or a "
+      "\"ws://\" or \"wss://\" address.");
+  }
 #ifdef PROMETHEIA
   // A Debug window opened from here outlives the dialog: it moves to the
   // main window, where it is no longer blocked and keeps refreshing.
@@ -6123,6 +6135,8 @@ void ShowEphemDialogQt()
     QByteArray baKey = strKey.toUtf8();
     EphSourceSet(SzEphSourceForKey(baKey.constData()));
   }
+  // New settings: a failure said under the old ones is said again.
+  is.fNoEphFile = fFalse;
   RecastAndRedrawQt();
 }
 

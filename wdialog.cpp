@@ -2710,14 +2710,6 @@ flag API DlgEphem(HWND hdlg, uint message, WPARAM wParam, LPARAM lParam)
     }
     isrcLast = i;
     SetEphemRowsW(hdlg);
-    // A setting naming more than one source is said once, since OK keeps
-    // only the one picked here.
-    if (FEphChainBeyondDialog()) {
-      sprintf2(S(sz), "Your settings name more than one source (%s). OK "
-        "keeps only the ephemeris selected here.", us.szEphemSource);
-      SetEdit(dsEp_st, sz);
-      fEphHoldW = fTrue;
-    }
     SetTimer(hdlg, 1, 250, NULL);
     SetFocus(GetDlgItem(hdlg, dlEp_src));
     return fFalse;
@@ -2775,6 +2767,8 @@ flag API DlgEphem(HWND hdlg, uint message, WPARAM wParam, LPARAM lParam)
       }
       if (*szEphKeyW)
         EphSourceSet(SzEphSourceForKey(szEphKeyW));
+      // New settings: a failure said under the old ones is said again.
+      is.fNoEphFile = fFalse;
       wi.fCast = fTrue;
     }
     if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {

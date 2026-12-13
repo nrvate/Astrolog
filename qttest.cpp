@@ -85,6 +85,8 @@
 #include <QtWidgets/QStyleOption>
 #include <QtGui/QIcon>
 #include <QtCore/QTemporaryDir>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
 #include <QtGui/QKeyEvent>
 #include <stdarg.h>
 #include <QtCore/QCoreApplication>
@@ -233,6 +235,8 @@ extern void EphSrvFinalizeQt();
 // ephem/ and a run against /swe assert the same one, and there is no mode
 // for a run to declare.
 
+
+extern flag fNoShippedEphemTest;
 
 static int s_cPass = 0, s_cFail = 0;
 // ASTROLOG_QT_TEST_VERBOSE, read once when the table starts rather than
@@ -19196,6 +19200,52 @@ void PrintHorizonsUrlsQt()
 
 static void TestHorizonsEmulationQt();
 
+extern QNetworkAccessManager *PnamSwapTestQt(QNetworkAccessManager *);
+
+// A network that answers nothing, counting what it is asked.
+class DeadNetQt : public QNetworkAccessManager {
+public:
+  int cReq = 0;
+protected:
+  QNetworkReply *createRequest(Operation op, CONST QNetworkRequest &,
+    QIODevice *pdev) override {
+    cReq++;
+    return QNetworkAccessManager::createRequest(op, QNetworkRequest(
+      QUrl("http://127.0.0.1:1/")), pdev);
+  }
+};
+
+// One failed fetch is the network's answer for the whole cast. Each body
+// asked for itself: 30 seconds and a box to cancel, three times in Ephemeris
+// Settings' Test and once per planet in a chart.
+static void TestHorizonsDeadNetQt()
+{
+  DeadNetQt *pnet = new DeadNetQt;
+  QNetworkAccessManager *pnamSav;
+  char szCap[cchSzMax];
+  EPHQUERY eq;
+  int rgisrc[1], i;
+
+  Group("Horizons with no network");
+  rgisrc[0] = IEphSrcFromKey("horizons");
+  EphQueryInit(&eq, 2451545.25);
+  for (i = oSun; i <= oMar; i++)
+    if (i != oEar)
+      FEphQueryAdd(&eq, i, 0, oEar, NULL);
+  pnamSav = PnamSwapTestQt(pnet);
+  SetWarningCapture(szCap, sizeof(szCap));
+  Check(!FEphSubmitChain(&eq, rgisrc, 1), "nothing is answered");
+  SetWarningCapture(NULL, 0);
+  PnamSwapTestQt(pnamSav);
+  Check(pnet->cReq == 1 && eq.cobj > 3, "%d bodies, and the network is asked "
+    "once (%d)", eq.cobj, pnet->cReq);
+  Check(strstr(szCap, "Couldn't reach") != NULL && strstr(szCap,
+    "astrolog.jpl") == NULL, "with the reason said, and no file nobody has "
+    "heard of (\"%s\")", szCap);
+  delete pnet;
+}
+
+
 static void TestHorizonsQt()
 {
   char szUrl[cchSzLine*2], szPath[cchSzMax], szName[cchSzMax], szLine[cchSzLine];
@@ -23172,6 +23222,22 @@ static void TestEphSrvLiveQt()
       sz);
   } else
     Check(fTrue, "the backend welcomes against the real server");
+
+  // Another address, as Ephemeris Settings' OK sets it, is used by the next
+  // cast: the connection open to the old one is not, and neither is the wait
+  // before a retry of the wrong one. Port 1 refuses at once.
+  if (NEphSrvStateTestQt() == 2) {
+    QByteArray baGood(SzSet(us.rgszEphParam[epServerUrl]));
+    FEphParamSet(epServerUrl, "127.0.0.1:1");
+    CastChart(0);
+    Check(NEphSrvStateTestQt() != 2, "a changed server address closes the "
+      "connection to the old one (state %d)", NEphSrvStateTestQt());
+    FEphParamSet(epServerUrl, baGood.constData());
+    CastChart(0);
+    Check(NEphSrvStateTestQt() == 2, "and the right one connects within the "
+      "cast, without waiting out the wrong one's retry (state %d, retry %d "
+      "ms)", NEphSrvStateTestQt(), NRetryEphSrvTestQt());
+  }
   SetBackoffEphSrvTestQt(100);   // Hurry the ladder for the drop below.
 
   // The scenarios. Each: settings, local cast, server cast, compare.
@@ -24995,6 +25061,7 @@ static void TestEphemRegistryQt()
         rgpszSav[iPath] = us.rgszPath[iPath];
         us.rgszPath[iPath] = NULL;
       }
+      fNoShippedEphemTest = fTrue;
       is.fSwissPathSet = fFalse;   // Force the emptied path on the library.
       is.fNoEphFile = fTrue;       // The failed source's report is data,
                                    // not a popup for this run to eat.
@@ -25021,6 +25088,7 @@ static void TestEphemRegistryQt()
       }
       for (iPath = 0; iPath < 10; iPath++)
         us.rgszPath[iPath] = rgpszSav[iPath];
+      fNoShippedEphemTest = fFalse;
       is.fSwissPathSet = fFalse;   // The next ensure re-derives the real
                                    // path; the saved flag names the
                                    // emptied one now.
@@ -25277,15 +25345,6 @@ static void TestEphemDialogQt()
   Check(FEqSz(SzSet(us.szEphemSource), SzEphSourceDefault()),
     "OK with Prometheia picked keeps the Swiss Ephemeris behind it (%s)",
     SzSet(us.szEphemSource));
-  // The other half: a list the dialog cannot show is still said.
-  EphSourceSet("swiss,moshier");
-  DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
-    Check(StrEphLineQt(pw).contains("more than one source"),
-      "a chain the user wrote is still reported (\"%s\")",
-      StrEphLineQt(pw).toLocal8Bit().constData());
-    if (!FClickButtonQt(pw, "IDCANCEL"))
-      pw->close();
-  });
 
   // The Debug window, on the Prometheia page alone: what it opens says
   // which files are in use and counts the engine's work, it outlives the
@@ -25561,12 +25620,13 @@ static void TestEphemDialogQt()
   Check(FEqSz(SzSet(us.rgszEphParam[epServerUrl]),
     rgbaParamSav[epServerUrl].constData()), "Cancel applies nothing");
 
-  // A setting naming several sources is said on open, and OK keeps only
-  // the one picked: one ephemeris, no fallback behind it.
+  // A setting naming several sources is the settings file's business: the
+  // dialog says nothing of it, replaces it when another source is picked,
+  // and leaves it alone when none is.
   EphSourceSet("server,swiss,moshier");
   DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
-    Check(StrEphLineQt(pw).contains("more than one"),
-      "a chain from a settings file is pointed out (\"%s\")",
+    Check(!StrEphLineQt(pw).contains("more than one"),
+      "a chain from a settings file is not put to the user (\"%s\")",
       StrEphLineQt(pw).toLocal8Bit().constData());
     FPickEphQt(pw, "moshier");
     if (!FClickButtonQt(pw, "IDOK"))
@@ -25579,9 +25639,50 @@ static void TestEphemDialogQt()
     if (!FClickButtonQt(pw, "IDOK"))
       pw->close();
   });
-  Check(FEqSz(SzSet(us.szEphemSource), "server"),
-    "OK on an untouched chain keeps its first source alone (\"%s\")",
+  Check(FEqSz(SzSet(us.szEphemSource), "server,swiss"),
+    "OK on an untouched chain leaves it as it was (\"%s\")",
     SzSet(us.szEphemSource));
+
+  // An address that is not one: the page stays open to correct it, OK does
+  // not save it, and what was typed is still there.
+  FEphParamSet(epServerUrl, "half typed ://");
+  {
+    int cBox = 0;
+    flag fRow = fFalse, fKept = fFalse;
+    QTimer tBox;
+    QObject::connect(&tBox, &QTimer::timeout, [&]() {
+      QMessageBox *pmb = qobject_cast<QMessageBox *>(
+        QApplication::activeModalWidget());
+      QDialog *pdlg = qobject_cast<QDialog *>(
+        QApplication::activeModalWidget());
+      QLineEdit *pe;
+      if (pmb != NULL) {
+        cBox++;
+        pmb->accept();
+      } else if (pdlg != NULL && cBox > 0 &&
+        pdlg->findChild<QLabel *>("dsEp_st") != NULL) {
+        pe = PeEphRowQt(pdlg, strUrl);
+        fKept = pe != NULL && pe->text() == "half typed ://";
+        if (pe != NULL)
+          pe->setText("good.example:9");
+        cBox = -99;
+        FClickButtonQt(pdlg, "IDOK");
+      }
+    });
+    tBox.start(50 * nScaleTest);
+    DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
+      fRow = PeEphRowQt(pw, strUrl) != NULL;
+      if (!FClickButtonQt(pw, "IDOK"))
+        pw->close();
+    });
+    tBox.stop();
+    Check(fRow, "a saved address that is not one still has its field");
+    Check(fKept, "OK refuses it, and the dialog comes back with it");
+    Check(FEqSz(SzSet(us.rgszEphParam[epServerUrl]), "good.example:9"),
+      "and takes the corrected one (\"%s\")",
+      SzSet(us.rgszEphParam[epServerUrl]));
+    FEphParamSet(epServerUrl, rgbaParamSav[epServerUrl].constData());
+  }
   EphSrvFinalizeQt();
   EphSourceSet("swiss");
   RecastAndRedrawQt();
@@ -25686,6 +25787,28 @@ static void TestEphemDialogQt()
     for (i = 0; i < 10; i++)
       FCloneSz(NULL, &us.rgszPath[i]);
     is.fSwissPathSet = fFalse;
+    // As installed, the shipped files answer whatever the folder is, empty
+    // included, and a folder that holds nothing is still said.
+    DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
+      QString str;
+
+      if (PeEphRowQt(pw, strFolder) != NULL)
+        PeEphRowQt(pw, strFolder)->setText("");
+      str = StrEphTestQt(pw);
+      Check(str.startsWith("Works. Sun ") && str.contains("Chiron "),
+        "Test with the folder empty uses the files that ship (\"%s\")",
+        str.toLocal8Bit().constData());
+      if (PeEphRowQt(pw, strFolder) != NULL)
+        PeEphRowQt(pw, strFolder)->setText(strEmpty);
+      str = StrEphTestQt(pw);
+      Check(str.startsWith("Works. Sun ") && str.contains("holds no Swiss "
+        "Ephemeris files"), "and so does one on a folder with no files, "
+        "which it names (\"%s\")", str.toLocal8Bit().constData());
+      if (!FClickButtonQt(pw, "IDCANCEL"))
+        pw->close();
+    });
+    fNoShippedEphemTest = fTrue;
+    is.fSwissPathSet = fFalse;
     DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
       QString str;
       int cLong = 0;
@@ -25722,6 +25845,7 @@ static void TestEphemDialogQt()
       if (!FClickButtonQt(pw, "IDCANCEL"))
         pw->close();
     });
+    fNoShippedEphemTest = fFalse;
     for (i = 0; i < 10; i++)
       FCloneSz(rgbaPathSav[i].isEmpty() ? NULL : rgbaPathSav[i].constData(),
         &us.rgszPath[i]);
@@ -25773,20 +25897,51 @@ static void TestEphemDialogQt()
         pw->close();
     });
   } else {
-    printf("  skipped: no de431.eph in the -Yi folders, so JPL is tested "
-      "only failing\n");
+    // No de431.eph, as on an installed copy: the JPL file that ships.
+    QTemporaryDir dirBad;
+    QString strBad = dirBad.filePath("notes.eph");
+    QFile fileBad(strBad);
+
+    if (fileBad.open(QIODevice::WriteOnly))
+      fileBad.write(QByteArray(9000, 'x'));
+    fileBad.close();
     DriveModalQt(ShowEphemDialogQt, [&](QWidget *pw) {
+      QString str;
+
       FPickEphQt(pw, "jpl");
       if (PeEphRowQt(pw, strJpl) != NULL)
         PeEphRowQt(pw, strJpl)->setText("");
       Check(PeEphRowQt(pw, strJpl) != NULL &&
-        PeEphRowQt(pw, strJpl)->placeholderText() ==
-        "empty: de431.eph, not found", "an empty JPL field with no file to "
-        "find says so (\"%s\")", PeEphRowQt(pw, strJpl) == NULL ? "" :
+        PeEphRowQt(pw, strJpl)->placeholderText().startsWith(
+        "empty: uses linux_"), "an empty JPL field names the file that "
+        "ships (\"%s\")", PeEphRowQt(pw, strJpl) == NULL ? "" :
         PeEphRowQt(pw, strJpl)->placeholderText().toLocal8Bit().constData());
+      str = StrEphTestQt(pw);
+      Check(str.startsWith("Works. Sun "), "and Test finds that it works "
+        "(\"%s\")", str.toLocal8Bit().constData());
+      if (PeEphRowQt(pw, strJpl) != NULL)
+        PeEphRowQt(pw, strJpl)->setText(strBad);
+      str = StrEphTestQt(pw);
+      Check(str.startsWith("Does not work.") && str.contains("notes.eph was "
+        "found but gave no position") && FEphFitsQt(pw, "dsEp_st"),
+        "a file that is there and is not one is not called missing "
+        "(\"%s\")", str.toLocal8Bit().constData());
+      if (PeEphRowQt(pw, strJpl) != NULL)
+        PeEphRowQt(pw, strJpl)->setText(strBad + "x");
+      str = StrEphTestQt(pw);
+      Check(str.contains("notes.ephx is not in the folders"), "and one that "
+        "is not there is (\"%s\")", str.toLocal8Bit().constData());
       if (!FClickButtonQt(pw, "IDCANCEL"))
         pw->close();
     });
+    // In use with no file, the line says what charts are coming from.
+    EphSourceSet("jpl");
+    FEphParamSet(epJplFile, "/nonexistent-astrolog/missing.eph");
+    SzEphDialogStatus("jpl", fFalse, 0, S(sz));
+    Check(strstr(sz, "missing.eph is not in the folders") != NULL, "JPL in "
+      "use with no file is not just \"In use\" (\"%s\")", sz);
+    FEphParamSet(epJplFile, rgbaParamSav[epJplFile].constData());
+    EphSourceSet("swiss");
   }
 #ifdef PROMETHEIA
   {
@@ -26287,6 +26442,7 @@ static CONST QTTESTENTRY rgqttestQt[] = {
   {"registry",             TestRegistryQt},
   {"relationship",         TestRelationshipModeQt},
 #ifdef JPLWEB
+  {"horizons-no-network",  TestHorizonsDeadNetQt},
   {"horizons",             TestHorizonsQt},
 #endif
   {"ephem-server",         TestEphSrvQt},

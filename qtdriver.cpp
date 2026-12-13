@@ -7376,6 +7376,9 @@ static struct {
                               // in flight at once, one per group of
                               // objects that share a flag set (below).
   int cReqSent;               // Requests ever sent, for the suite.
+  QByteArray baUrlSet;        // The address and token settings the last
+  QByteArray baTokSet;        // attempt to connect was made with.
+  flag fTried;                // There has been one since the last close.
   QString strUrlWelc;         // The address the last WELCOME came from:
                               // a different server's windows are not
                               // this one's answers.
@@ -7439,6 +7442,15 @@ static flag FUrlEphSrv(CONST char *szAddr, QUrl *purl, QString *pstrErr)
       eph::kDefaultPort);
   *purl = url;
   return fTrue;
+}
+
+
+// Is this an address the source could use, for Ephemeris Settings' OK?
+flag FEphSrvUrlQt(CONST QString &str, QString *pstrErr)
+{
+  QUrl url;
+
+  return FUrlEphSrv(str.toUtf8().constData(), &url, pstrErr);
 }
 
 
@@ -7751,6 +7763,9 @@ static void EphSrvConnect()
 
   if (esrv.pws != NULL)
     return;      // Already Connecting or Welcomed.
+  esrv.baUrlSet = QByteArray(SzSet(us.rgszEphParam[epServerUrl]));
+  esrv.baTokSet = QByteArray(SzSet(us.rgszEphParam[epServerToken]));
+  esrv.fTried = fTrue;
   if (!FUrlEphSrv(us.rgszEphParam[epServerUrl], &url, &strErr)) {
     // A bad setting is a refusal like any other: keep its text and let
     // the ladder retry, so fixing the setting is enough.
@@ -8003,8 +8018,23 @@ flag FSendEphSrvQt(eph::Request *preq)
 // never had a window. A chart with no source at all still says so,
 // through the same path a missing ephemeris file has always used.
 
+// Connected, or waiting to try again, with an address or a token that is no
+// longer the setting: close that, so the next attempt is made with these and
+// made now. A connection outlived a changed address otherwise, with charts
+// still cast by the old server, and a corrected one waited out the old
+// one's retry, up to a minute.
+static void EphSrvSettingsQt()
+{
+  if (esrv.fTried && (!FEqSz(esrv.baUrlSet.constData(),
+    SzSet(us.rgszEphParam[epServerUrl])) ||
+    !FEqSz(esrv.baTokSet.constData(),
+    SzSet(us.rgszEphParam[epServerToken]))))
+    EphSrvFinalizeQt();
+}
+
 void EphSrvStartupQt()
 {
+  EphSrvSettingsQt();
   if (!FEphSrvOn() || esrv.est != esDisconnected || esrv.pws != NULL ||
     (esrv.ptim != NULL && esrv.ptim->isActive()))
     return;
@@ -8294,6 +8324,7 @@ void EphSrvFinalizeQt()
   }
   esrv.est = esDisconnected;
   esrv.strUrlWelc = QString();
+  esrv.fTried = fFalse;
   esrv.fWelc = esrv.fHad = fFalse;
   esrv.msBack = msEphSrvBackoff;
   esrv.dwReqNext = 0;
@@ -8323,6 +8354,11 @@ flag FErrEphSrvTestQt(char *sz, int cchMax) {
   QByteArray ba = esrv.strErr.toLocal8Bit();
   CopyRgchToSz(ba.constData(), CchSz(ba.constData())+1, sz, cchMax);
   return !esrv.strErr.isEmpty();
+}
+QNetworkAccessManager *PnamSwapTestQt(QNetworkAccessManager *pnam) {
+  QNetworkAccessManager *pnamSav = qi.pnam;
+  qi.pnam = pnam;
+  return pnamSav;
 }
 flag FUrlEphSrvTestQt(CONST char *sz, char *szOut, int cchMax) {
   QUrl url;
@@ -9050,6 +9086,7 @@ void SrvPrefetchQt(real t, int objCentCalc, int imax, CONST EPHQUERY *pqSrv)
     s_fSrvCastMissedQt = fTrue;
     return;
   }
+  EphSrvSettingsQt();
   if (esrv.est != esWelcomed) {
     // Casting on the backend with the connector down begins the background
     // connect, so selecting the server mid-session brings it up the way

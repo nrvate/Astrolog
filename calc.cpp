@@ -3033,11 +3033,23 @@ static flag FDirHasEphemQ(CONST char *szDir)
 }
 
 
-// The JPL file Swiss opens when none is named: SE_FNAME_DFT, which only
-// this file's headers define.
+// The JPL file Swiss opens when none is named: the library's own default,
+// which only this file's headers define, where it is found, else any JPL
+// file this program knows by name, widest first. The last one ships in
+// ephem/, so the JPL source works as installed. None found, it is the
+// library's, for a message to name.
 CONST char *SzJplFileDefault()
 {
-  return SE_FNAME_DFT;
+  static CONST char *rgsz[] = {SE_FNAME_DFT, "de441.eph", "de440.eph",
+    "linux_m13000p17000.441", "linux_p1550p2650.440",
+    "linux_p1900p2100.441"};
+  char szT[cchSzMax];
+  int i;
+
+  for (i = 0; i < (int)(sizeof(rgsz)/sizeof(*rgsz)); i++)
+    if (FSwissFindFile(rgsz[i], S(szT)))
+      return rgsz[i];
+  return rgsz[0];
 }
 
 
@@ -3282,12 +3294,15 @@ flag FSwissEphSubstituted(flag fReset)
 
 // The -bP jpl.file value the path was last set up with.
 static char szJplFileSet[cchSzMax*2] = "";
+#ifdef QTTEST
+flag fNoShippedEphemTest = fFalse;  // the suite's "no files anywhere"
+#endif
 
 void SwissEnsurePath()
 {
   static EDL edl;
   char szPath[AS_MAXCH], szExe[cchSzMax], szData[cchSzMax], szT[cchSzMax],
-    szJplDir[cchSzMax];
+    szJplDir[cchSzMax], szShip[cchSzMax+8];
   CONST char *pchDir, *pchJpl;
   char *pch;
   int i, cLost, cFound;
@@ -3335,6 +3350,16 @@ void SwissEnsurePath()
       sprintf2(S(szT), "%s", pchDir);
     AddDirEphemQ(&edl, szT, fTrue);
   }
+
+  // The shipped files, whatever the settings name: without this, emptying
+  // the folder in Ephemeris Settings, whose field says that means the
+  // program's own, left the planets to the built in formulas and Chiron at
+  // 0Ari00. Prometheia's files are looked for there the same way.
+  sprintf2(S(szShip), "%sephem", szData);
+#ifdef QTTEST
+  if (!fNoShippedEphemTest)
+#endif
+  AddDirEphemQ(&edl, szShip, fFalse);
 
 #ifdef ENVIRON
   // The version specific system environment variable, then the general
@@ -3457,11 +3482,12 @@ void SwissEnsurePath()
   // held a file that was not there: a JPL file typed wrong once, then any
   // cast from the Swiss files, and the right file afterwards was never
   // opened -- JPL "did not work" until restart (found 2026-10-24).
-  if (NSwissEphem() == 2) {
-    swe_set_jpl_file(FSzSet(pch) ? pch : SE_FNAME_DFT);
-    sprintf2(S(szJplFileSet), "%s", pchJpl);
-  }
   is.fSwissPathSet = fTrue;
+  if (NSwissEphem() == 2) {
+    // The record first: finding the default asks for the path just set.
+    sprintf2(S(szJplFileSet), "%s", pchJpl);
+    swe_set_jpl_file(FSzSet(pch) ? pch : SzJplFileDefault());
+  }
 
   // Delta-T is a function of WHICH ephemeris answers: the library takes
   // its tidal acceleration from the moon file's DE number, and

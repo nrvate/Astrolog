@@ -482,6 +482,7 @@ extern flag FInputData P((CONST char *));
 extern void SzUrlJPLHorizons P((int, CONST CI *, flag, real, real, real,
   char *, int));
 extern flag FParseJPLHorizons P((FILE *, PT3R *, char *, int));
+extern flag fJPLNoAnswer;
 extern flag GetJPLHorizonsAt P((int, CONST CI *, real *, real *, real *,
   real *, real *, real *, char *));
 extern flag GetJPLHorizons P((int,
@@ -645,7 +646,7 @@ extern flag FEphReadRaw P((CONST EPHQUERY *, int, real *));
 // legacy spellings toggle, which re-derives the chain after each one.
 extern CONST char *SzEphSourceDefault P((void));
 extern CONST char *SzEphSourceForKey P((CONST char *));
-extern flag FEphChainBeyondDialog P((void));
+extern flag FEphSourceBuilt P((CONST char *));
 extern void EphSrcTally P((int, long *, long *, long *));
 extern void EphSrcTallyReset P((void));
 extern void SzEphChainHead P((CONST char *, char *, int));

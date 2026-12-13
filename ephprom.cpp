@@ -706,7 +706,7 @@ void SzEphPromEmpty(int iep, flag fLong, char *sz, int cch)
       "for one" : rgszEphe[0], rgszEphe[1], rgszEphe[2]);
   else if (iep == epPrometheiaLongspan)
     sprintf2(sz, cch, !fLong ? "%s" : "Left empty, a date outside the "
-      "planets file's own years goes to the next source in the chain: %s, "
+      "planets file's own years comes from another ephemeris: %s, "
       "which covers -13000 to 17000, was not found.", !fLong ? "empty: "
       "none; Planets' years only" : szEphPromLongDefault);
   else if (iep == epPrometheiaCatalog)
@@ -724,7 +724,7 @@ void SzEphPromEmpty(int iep, flag fLong, char *sz, int cch)
 
 // Which years the open engine's planets files answer, said for the Test:
 // "Planets from linux_p1900p2100.441, December 4, 1899 to January 12,
-// 2100; other years go to the next source in the chain." From the library's own
+// 2100; other years come from another ephemeris." From the library's own
 // record of each file (prometheia_engine_ephemeris_span(), C API since
 // their 624c96d, asked for by this dialog): a file cut to 1900-2100 is
 // padded out to whole 32-day records, so its name's years are not quite
@@ -769,8 +769,8 @@ void SzEphPromSpans(char *sz, int cch)
     pch += CchSz(pch);
   }
   if (*sz)
-    sprintf2(pch, cch - (int)(pch - sz), "%s", "; other years go to the "
-      "next source in the chain");
+    sprintf2(pch, cch - (int)(pch - sz), "%s", "; other years come "
+      "from another ephemeris");
 }
 
 // The planets file, the one the source cannot do without.

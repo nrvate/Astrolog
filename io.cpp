@@ -4334,6 +4334,11 @@ flag FParseJPLHorizons(FILE *file, PT3R *pt, char *szName, int cchName)
 // suite checks it now, and a fetcher that takes its instant can be asked
 // for a second one.
 
+// Whether the last fetch failed before any answer came: no network, a
+// timeout, or the user's Cancel -- as against Horizons refusing one body,
+// which says nothing about the next.
+flag fJPLNoAnswer = fFalse;
+
 flag GetJPLHorizonsAt(int id, CONST CI *pci, real *obj, real *objalt,
   real *dir, real *dist, real *diralt, real *dirlen, char *szOut)
 {
@@ -4347,10 +4352,16 @@ flag GetJPLHorizonsAt(int id, CONST CI *pci, real *obj, real *objalt,
   SzUrlJPLHorizons(id, pci, us.fTopoPos, pci->lon, pci->lat,
     us.elvDef, S(szUrl));
   // A reply we already have is the fastest and politest kind.
+  fJPLNoAnswer = fFalse;
   if (FJPLCacheGet(szUrl, pt, S(szName)))
     goto LProcess;
 
-  GetURL(szUrl, szFileJPLCore);
+  // Said by GetURL() already. Reading on would say it twice, with the name
+  // of a file nobody has heard of.
+  if (!GetURL(szUrl, szFileJPLCore)) {
+    fJPLNoAnswer = fTrue;
+    return fFalse;
+  }
 
   // Process downloaded file.
   file = FileOpen(szFileJPLCore, 1, NULL, 0);

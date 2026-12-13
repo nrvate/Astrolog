@@ -307,7 +307,7 @@ esac
 echo
 echo "== Ephemeris search path =="
 probe=/nonexistent-astrolog-ephem-probe
-out=`$QTRUN "$BIN" -Yi1 "$probe" -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X \
+out=`$QTRUN "$BIN" -bE swiss -Yi1 "$probe" -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X \
   <"$QTIN" 2>&1`
 # Both assertions read Swiss's own "not found in PATH" line, which is the
 # only place the assembled path is observable from outside the process. If
@@ -320,7 +320,7 @@ case $out in
     echo "  FAIL: no \"not found in PATH\" line to read the path from."
     echo "        The probe cannot see anything; this is a broken check,"
     echo "        not a failed assertion. Run the command by hand:"
-    echo "          $BIN -Yi1 $probe -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X"
+    echo "          $BIN -bE swiss -Yi1 $probe -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X"
     exit 1 ;;
 esac
 case $out in
@@ -336,22 +336,26 @@ esac
 
 # The other half, and the one that is easy to lose while fixing the first:
 # a -Yi that DOES hold an ephemeris must reach Swiss. Without this, a
-# resolver that simply dropped every -Yi would pass the check above.
-out2=`$QTRUN "$BIN" -Yi1 ephem -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X \
-  <"$QTIN" 2>&1`
+# resolver that simply dropped every -Yi would pass the check above. A folder
+# of its own rather than ephem/, which is searched whatever -Yi says.
+tmpd=`mktemp -d`
+cp ephem/seas_18.se1 "$tmpd/"
+out2=`$QTRUN "$BIN" -bE swiss -Yi1 "$tmpd" -qa 6 15 1990 12:00 0 122W19 47N36 \
+  -R1 _X <"$QTIN" 2>&1`
+rm -rf "$tmpd"
 case $out2 in
   *"not found in PATH"*) ;;
   *)
-    echo "  FAIL: no \"not found in PATH\" line in the -Yi1 ephem run."
+    echo "  FAIL: no \"not found in PATH\" line in the second run."
     echo "        Broken check, not a failed assertion."
     exit 1 ;;
 esac
 case $out2 in
-  *ephem*)
+  *"$tmpd"*)
     echo "  ok: a -Yi holding an ephemeris is handed to Swiss" ;;
   *)
-    echo "  FAIL: '-Yi1 ephem' never reached the ephemeris path, and that"
-    echo "        directory has sepl_18.se1 in it. A -Yi the user typed"
+    echo "  FAIL: a -Yi1 never reached the ephemeris path, and that"
+    echo "        directory has seas_18.se1 in it. A -Yi the user typed"
     echo "        which really does hold an ephemeris must be searched."
     exit 1 ;;
 esac

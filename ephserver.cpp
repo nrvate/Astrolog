@@ -2,7 +2,7 @@
 ** Astrolog (Version 8.00) File: ephserver.cpp
 **
 ** The Ephemeris Server source: a remote ephemeris over protocol version
-** 4, from either astrolog-ephd or Prometheia's prometheiad.
+** 4, such as Prometheia's prometheiad.
 ** EPHEMERIS_PLUGINS_PLAN.md section 4.2, phase 6.
 **
 ** This file is the SOURCE, not the client. Everything here is the
@@ -192,8 +192,8 @@ static int NLookupServer(CONST char *sz, EPHMATCH *rgm, int cMax)
 
 EPHSRCDEF ephsrcServer = {
   "server", "Ephemeris Server",
-  "An ephemeris server over the network: astrolog-ephd, or any server "
-  "speaking its protocol.",
+  "An ephemeris server over the network, such as Ephemeris Prometheia's "
+  "prometheiad.",
   FAvailableServer, GetCapsServer, StateServer, StartServer,
   StopServer, FSubmitServer, FReadServer, HintServer, NLookupServer
 };
