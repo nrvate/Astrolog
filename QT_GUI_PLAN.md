@@ -12564,6 +12564,15 @@ this is the note that explains the wall of dialogs.
     good header can still hang or crash inside Prometheia, and that is
     closed as not worth a guard (the packages check ephem/ by digest).
 
+300. **Prometheia 1.0.0** (2026-12-13, the maintainer: "we released
+    1.0.0"). The pin was 431205a, the tip of `initial`, which still called
+    itself 0.7.3, and 8.00-qt.29 shipped with that name in its credits. The
+    release is three commits later, on `main`, and changes no source the
+    library is built from: the version, the documentation and the headers'
+    comments. So the numbers are those of 8.00-qt.29. The submodule follows
+    `main` now: `initial` stopped at 431205a, so watching it would never
+    have shown the release.
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.

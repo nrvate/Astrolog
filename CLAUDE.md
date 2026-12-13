@@ -70,8 +70,8 @@ Work happens on branch **`qt`**.
   required checkout, the default ephemeris source, with Swiss kept as a
   selectable source and not the primary one. That reverses "don't make
   Prometheia the default" (2026-09-29). **The checkout has landed**: the
-  submodule at `prometheia/` (branch `initial`, the one Prometheia works
-  on), compiled into every product build by `Makefile.prometheia` and on
+  submodule at `prometheia/` (branch `main`, at its v1.0.0 since
+  2026-12-13; `initial` before that), compiled into every product build by `Makefile.prometheia` and on
   Windows by `tools/msvc-build-qt.cmd`, from the library's own source list
   and under its own flags (work log item 290). The Win32 oracle stays
   Swiss-only. **Prometheia is the default since work log item 291**: the
