@@ -100,15 +100,22 @@ tree carries in `ephem/` and every installer ships:
   every numbered asteroid from 1 to 10000, and every body JPL lists with
   an aphelion beyond 7.5 AU whose orbit is good to a few arcminutes
   across those two centuries -- the named ones, the numbered and the
-  unnumbered. `ephem/astrolog-bodies-*.txt` list them, largest first.
+  unnumbered. `ephem/astrolog-bodies-*.txt` list them, largest first; the
+  last column is JPL's SPK-ID, the number to type for a body that has no
+  asteroid number.
 
 A date outside 1900-2100, or a body that catalog lacks, falls back to the
 **Swiss Ephemeris**, which stays as a selectable source and whose files
 sit beside them: the first **29 main-belt asteroids**, Ceres to
 Amphitrite, and **39 outer bodies**, Pholus out to Chiminigagua, 1800 to
 2400. `tools/cut-ephemeris.sh` cuts other years of DE441 for the
-Prometheia source, and `tools/bundle-bodies.py` rebuilds the catalog from
-JPL. A body outside both sets reads `0Ari00'00"` rather than failing,
+Prometheia source. `tools/bundle-bodies.py --catalog FULL.epm` cuts the
+13,808 bodies again from a full Prometheia catalog: `sbdb-YYYYMMDD.epm`,
+about 150 MB, from a "Small-body catalog"
+[release](https://github.com/nrvate/ephemeris-prometheia/releases) of that
+project. The orbits are that catalog's and are as new as it is; what the
+tool asks JPL for is only the list of bodies, their names and their sizes.
+A body outside both sets reads `0Ari00'00"` rather than failing,
 which is the signature to know: no file had it, and the position is not
 zero.
 
