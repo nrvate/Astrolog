@@ -105,6 +105,23 @@ def locale_after_astrolog(sources):
     return hits
 
 
+# The shared core is compiled ONCE for both Windows binaries, without
+# QTTEST (tools/msvc-build-qt.cmd), so a definition behind it there is an
+# unresolved external in the test binary and nowhere else.
+def core_behind_qttest():
+    core = os.popen("python3 '%s' --only core"
+                    % os.path.join(ROOT, 'tools', 'qt-srcs.py')).read().split()
+    hits = []
+    for name in core:
+        if not name.endswith('.cpp'):
+            continue
+        for i, line in enumerate(open(os.path.join(ROOT, name),
+                                      errors='replace'), 1):
+            if re.match(r'\s*#\s*(if|ifdef|ifndef|elif)\b.*\bQTTEST\b', line):
+                hits.append((name, i))
+    return hits
+
+
 def main():
     bad = 0
     srcs = os.popen("python3 '%s' --test"
@@ -127,6 +144,14 @@ def main():
             print('  %s:%d  <%s>' % (name, line, hdr))
         print("\nMicrosoft's do not compile under astrolog.h's macros. "
               'Include\nthem before it.')
+    hits = core_behind_qttest()
+    if hits:
+        bad = 1
+        print('QTTEST in the shared core:')
+        for name, line in hits:
+            print('  %s:%d' % (name, line))
+        print('\nThe MSVC build compiles these once, without it, for the\n'
+              'program and the test binary alike. Leave the code unguarded.')
     groups_bad = 0
     for makefile, argv in PAIRS:
         used, asked = groups_used(makefile), groups_asked(argv)
