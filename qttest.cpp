@@ -8985,6 +8985,116 @@ static void TestObjSelGlyphQt()
 }
 
 
+// Names and designations as bodies, and bodies as names: what the parsers,
+// -Yeb, the name lookups and the settings file make of them. The bodies here
+// that are not in the Object Selections list are known to Prometheia's
+// shipped catalog alone, so without that there is nothing to look up.
+static void TestBodyNamesQt()
+{
+  int iobj = custLo, nTypSav = rgTypSwiss[0], nObjSav = rgObjSwiss[0];
+  int nPntSav = rgPntSwiss[0], nFlgSav = rgFlgSwiss[0], i, j;
+  QByteArray baNameSav(szObjDisp[iobj]);
+  char sz[cchSzMax], szCap[cchSzMax];
+  OBJDEF od;
+  flag f;
+
+  // Refused everywhere, engine or not: the leading digits are not the body.
+  CONST char *rgszBad[] = {"2010 ZZ9", "50foo", "Not A Body"};
+  for (i = 0; i < 3; i++) {
+    f = FObjDefParse(rgszBad[i], &od);
+    Check(f && !FValidCustom(od.nObj, od.nTyp),
+      "\"%s\" is no body (typ %d obj %d)", rgszBad[i], od.nTyp, od.nObj);
+    Check(!FObjSelAsteroid(rgszBad[i], &j), "nor is it to -Yeb");
+  }
+#ifdef PROMETHEIA
+  sprintf2(S(sz), "%s", "");
+  FEphPromStart(S(sz));
+  if (!FSzSet(SzEphPromCatalogUsed())) {
+    printf("  SKIPPED names of bodies: no Prometheia catalog (%s)\n", sz);
+    return;
+  }
+  struct { CONST char *sz; int nObj, nPnt, nFlg; } rg[] = {
+    {"2010 KZ39", 50525165, 0, 0}, {"2010 KZ39 nH", 50525165, 1, 1},
+    {"Eros", 433, 0, 0}, {"eros s", 433, 2, 0}, {"433 Eros", 433, 0, 0},
+    {"433n", 433, 1, 0}, {"50525165", 50525165, 0, 0},
+    {"2010 SN", 2010, 0, 10}, {"1203 Nanna", 1203, 0, 0}};
+  for (i = 0; i < (int)(sizeof(rg)/sizeof(*rg)); i++) {
+    f = FObjDefParse(rg[i].sz, &od);
+    Check(f && od.nTyp == 1 && od.nObj == rg[i].nObj &&
+      od.nPnt == rg[i].nPnt && od.nFlg == rg[i].nFlg,
+      "\"%s\" is asteroid %d pnt %d flg %d (typ %d obj %d pnt %d flg %d)",
+      rg[i].sz, rg[i].nObj, rg[i].nPnt, rg[i].nFlg, od.nTyp, od.nObj,
+      od.nPnt, od.nFlg);
+  }
+
+  // -Yeb, and the name it gives: a body with no .se1 file has one too.
+  struct { CONST char *sz; int nObj; CONST char *szName; } rgY[] = {
+    {"\"2010 KZ39\"", 50525165, "2010 KZ39"}, {"Eros", 433, "Eros"},
+    {"136199", 136199, "Eris"}};
+  for (i = 0; i < 3; i++) {
+    sprintf2(S(sz), "-Yeb %d %s", iobj, rgY[i].sz);
+    f = FProcessCommandLine(sz);
+    Check(f && rgTypSwiss[0] == 1 && rgObjSwiss[0] == rgY[i].nObj &&
+      FEqSz(szObjDisp[iobj], rgY[i].szName),
+      "%s sets %d, called %s (obj %d \"%s\")", sz, rgY[i].nObj,
+      rgY[i].szName, rgObjSwiss[0], szObjDisp[iobj]);
+  }
+  sprintf2(S(sz), "-Yeb %d \"2010 ZZ9\"", iobj);
+  szCap[0] = chNull;
+  SetWarningCapture(S(szCap));
+  f = FProcessCommandLine(sz);
+  SetWarningCapture(NULL, 0);
+  Check(!f && rgObjSwiss[0] == 136199 && strstr(szCap, "2010 ZZ9") != NULL,
+    "and refuses a designation of nothing by name (obj %d: %s)",
+    rgObjSwiss[0], szCap);
+
+  // A name of the user's own wins, and the "???" that older settings files
+  // carry for a body -Ye could not name does not.
+  sprintf2(S(sz), "-Yeb %d 433 -YD %d Mine", iobj, iobj);
+  FProcessCommandLine(sz);
+  Check(FEqSz(szObjDisp[iobj], "Mine"), "-YD names it (\"%s\")",
+    szObjDisp[iobj]);
+  sprintf2(S(sz), "-Yeb %d 433 -YD %d \"???\"", iobj, iobj);
+  FProcessCommandLine(sz);
+  Check(FEqSz(szObjDisp[iobj], "Eros"), "and \"???\" is no name (\"%s\")",
+    szObjDisp[iobj]);
+#endif
+
+  // A body nothing can name, given to a row showing another's name: its
+  // number, not the other name, and never "???" in a saved settings file.
+  od.nTyp = 1; od.nObj = 77777777; od.nPnt = od.nFlg = 0;
+  SzObjSelRowName(S(sz), "Sedna", "Sedna", &od, 0.0, 1, 90377, 0.0);
+  Check(FEqSz(sz, "77777777"), "an unknown body is called by its number, "
+    "not by the row's last body (\"%s\")", sz);
+  {
+    char szPath[cchSzMax];
+    QByteArray baFileOutSav(SzSet(is.szFileOut)), ba;
+    flag fFileOutSav = is.szFileOut != NULL;
+    Borrow bFormat(us.nWriteFormat, (int)'d');
+    Borrow bNoWrite(us.fNoWrite, (flag)fFalse);
+
+    SzScratchPathQt(S(szPath), "bodynames", ".as");
+    sprintf2(S(sz), "-Yeb %d 77777777", iobj);
+    FProcessCommandLine(sz);
+    FCloneSz(szPath, &is.szFileOut);
+    f = FOutputSettings();
+    FCloneSz(fFileOutSav ? baFileOutSav.constData() : NULL, &is.szFileOut);
+    QFile file(QString::fromLocal8Bit(szPath));
+    if (file.open(QIODevice::ReadOnly))
+      ba = file.readAll();
+    file.remove();
+    Check(f && ba.contains("77777777\n") && !ba.contains("\"???\""),
+      "a name that was not found is not saved as the user's");
+  }
+
+  ResetCustomSlotQt(iobj);
+  SetObjDisp(iobj, baNameSav.constData());
+  rgTypSwiss[0] = nTypSav; rgObjSwiss[0] = nObjSav;
+  rgPntSwiss[0] = nPntSav; rgFlgSwiss[0] = nFlgSav;
+  printf("  names and designations resolve, and bodies have names\n");
+}
+
+
 // Lookup Names writes the number and the name into the body field, and
 // the parse reads that pair back.
 //
@@ -9078,6 +9188,7 @@ static void TestObjSelLookupQt()
   });
 
   printf("  Lookup Names fills both boxes, and the pair parses back\n");
+  TestBodyNamesQt();
 }
 
 
@@ -11238,20 +11349,25 @@ static void TestObjSelKeysQt()
 
   // One bad row does not close the dialog and take the good ones with it.
   fOpen = fFalse;
-  DriveModalQt(ShowObjectSelDialogQt, [&fOpen, &str](QWidget *pw) {
+  // The bad text is a designation no body can have (Z is not a half month),
+  // which read as asteroid 2010 and closed the dialog until 2026-12-12.
+  str2.clear();
+  DriveModalQt(ShowObjectSelDialogQt, [&fOpen, &str, &str2](QWidget *pw) {
     QList<QComboBox *> rgcb = pw->findChildren<QComboBox *>();
     QPushButton *ppbOK = PpbButtonQt(pw, "IDOK");
     QTimer tBox;
     if (rgcb.size() < 4 || ppbOK == NULL)
       { pw->close(); return; }
-    TypeOverQt(rgcb[2]->lineEdit(), "zzz");
+    TypeOverQt(rgcb[2]->lineEdit(), "2010 ZZ9");
     TypeOverQt(rgcb[3]->lineEdit(), "Sedna");
     // The complaint is a modal of its own; dismiss it and nothing else.
-    QObject::connect(&tBox, &QTimer::timeout, []() {
+    QObject::connect(&tBox, &QTimer::timeout, [&str2]() {
       QMessageBox *pmb =
         qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-      if (pmb != NULL)
+      if (pmb != NULL) {
+        str2 = pmb->text();
         pmb->close();
+      }
     });
     tBox.start(50 * nScaleTest);
     ppbOK->click();
@@ -11265,6 +11381,8 @@ static void TestObjSelKeysQt()
     str.toLatin1().constData());
   Check(rgObjSwiss[uranLo + 3 - custLo] == rgObjSwissDef[uranLo + 3 - custLo],
     "and writes none of it");
+  Check(str2.contains("\"2010 ZZ9\""), "and the message names the text (%s)",
+    str2.toLatin1().constData());
 
   // A slot named "S/M" as half of another midpoint: the field shows text
   // the dialog will take back.
@@ -11382,15 +11500,22 @@ static void TestObjSelKeysQt()
 // file here and announces itself as "???" when the user picks it.
 static void TestObjSelTableQt()
 {
-  char szName[cchSzDef];
+  char szName[AS_MAXCH];
   int i, j, k, cCheck = 0, cWant;
 
   Group("Object selection table");
   Check(cObjSel > 0, "the body list is empty");
   for (i = 0; i < cObjSel; i++) {
-    if (rgObjSel[i].nTyp <= 1)
-      SwissGetObjName(S(szName),
-        rgObjSel[i].nTyp <= 0 ? -rgObjSel[i].nObj : rgObjSel[i].nObj);
+    // An asteroid's name is asked of its .se1 file, not of SwissGetObjName():
+    // that answers from Prometheia's catalog first, and the file is what
+    // this is here to check.
+    if (rgObjSel[i].nTyp == 1) {
+      char szSwiss[AS_MAXCH];
+      swe_get_planet_name(SE_AST_OFFSET + rgObjSel[i].nObj, szSwiss);
+      sprintf2(S(szName), "%s", strstr(szSwiss, " not found") != NULL ?
+        szObjUnknown : szSwiss);
+    } else if (rgObjSel[i].nTyp <= 0)
+      SwissGetObjName(S(szName), -rgObjSel[i].nObj);
     else
       sprintf2(S(szName), "%s", FItem(rgObjSel[i].nObj) ?
         szObjName[rgObjSel[i].nObj] : szObjUnknown);
@@ -21973,6 +22098,72 @@ static void TestPrometheiaQt()
           eqh.rgrow[0].nNativeRes == 50525165,
           "an unnumbered body, 2010 KZ39, is answered by its SPK-ID (%d)",
           eqh.rgrow[0].nNativeRes);
+      }
+
+      // What else the shared core asks this engine. A custom object's
+      // magnitude and size, which Swiss was never asked for: the same
+      // numbers as Swiss gives the built in object, where it has both.
+      if (fCat) {
+        real rgr[2][3];
+        rgTypSwiss[0] = 2; rgObjSwiss[0] = oMar;
+        Check(FSwissPlanetData(is.T, oMar, &rgr[0][0], &rgr[0][1],
+          &rgr[0][2]) && FSwissPlanetData(is.T, custLo, &rgr[1][0],
+          &rgr[1][1], &rgr[1][2]) && RAbs(rgr[0][0] - rgr[1][0]) < 1e-3 &&
+          RAbs(rgr[0][1] - rgr[1][1]) < 1e-5 &&
+          RAbs(rgr[0][2] - rgr[1][2]) < 0.1,
+          "Mars in a custom slot has Swiss's phase, size and magnitude "
+          "(%.4f %.6f %.2f, %.4f %.6f %.2f)", rgr[0][0], rgr[0][1],
+          rgr[0][2], rgr[1][0], rgr[1][1], rgr[1][2]);
+        rgTypSwiss[0] = 1; rgObjSwiss[0] = 136199;
+        Check(FSwissPlanetData(is.T, custLo, &rgr[1][0], &rgr[1][1],
+          &rgr[1][2]) && FBetween(rgr[1][2], 18.0, 19.5),
+          "and Eris has a magnitude (%.2f)", rgr[1][2]);
+      }
+
+#ifdef GRAPH
+      // -XE: an asteroid with no .se1 file has its name, and no date range
+      // of the last file Swiss had open; one Swiss answered has its own.
+      if (fCat) {
+        ES es;
+        Borrow bLo(gs.nAstLo, 30), bHi(gs.nAstHi, 30), bLab(gs.nAstLabel, 3);
+        SwissComputeAsteroid(is.T, NULL, fFalse);
+        Check(SwissComputeAsteroid(is.T, &es, fFalse) &&
+          FEqSz(es.sz, "30 Urania") && es.jdLo == rInvalid,
+          "-XE names asteroid 30 and claims no file for it (\"%s\", %.1f)",
+          es.sz, es.jdLo);
+        {
+          EphSelBorrow ebSw("swiss");
+          gs.nAstLo = gs.nAstHi = 29;
+          SwissComputeAsteroid(is.T, NULL, fFalse);
+          Check(SwissComputeAsteroid(is.T, &es, fFalse) &&
+            es.jdLo != rInvalid && es.jdLo < is.T * 36525.0 + 2415020.0 &&
+            es.jdHi > es.jdLo, "and one from a Swiss file has its dates "
+            "(%.1f to %.1f)", es.jdLo, es.jdHi);
+        }
+      }
+#endif
+
+      // A star the engine's catalog has and sefstars.txt does not: its own
+      // brightness and name, and none where nobody gives one, not 0.00.
+      {
+        QByteArray baStar(SzSet(szStarCustom[1]));
+        real rMag;
+
+        FCloneSz("HR 5984", &szStarCustom[1]);
+        SwissComputeStars(0.0, fTrue);
+        rMag = rStarBrightDef[1];
+        FCloneSz("M42", &szStarCustom[1]);
+        SwissComputeStars(0.0, fTrue);
+        Check(RAbs(rMag - 2.62) < 0.1 && rStarBrightDef[1] == rStarNot,
+          "a star only this engine knows has its magnitude (%.2f), and a "
+          "nebula without one none (%.2f)", rMag, rStarBrightDef[1]);
+        FCloneSz(baStar.isEmpty() ? NULL : baStar.constData(),
+          &szStarCustom[1]);
+        SwissComputeStars(0.0, fTrue);
+        char szStarT[cchSzMax];
+        sprintf2(S(szStarT), "%s", "HR 5984");
+        Check(SwissTestStar(szStarT) && FEqSz(szStarT, "Acrab"),
+          "and Lookup Names takes it (\"%s\")", szStarT);
       }
 
       // A numbered body past 119000, which the plugin used to refuse as
