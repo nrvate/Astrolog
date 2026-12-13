@@ -1942,9 +1942,10 @@ What holds it: the suite's `prometheia` group asks every numbered Object
 Selections body of the Prometheia source and requires 1″ against Swiss,
 with Nessus the one named exception at 10″ citing this entry.
 
-### 4.6 Apparent positions from the Solar System's barycentre — up to 10″ for a planet
+### 4.6 Apparent positions from the Solar System's barycentre — SETTLED 2026-12-12: JPL bends the light, as Prometheia does
 
-**Measured 2026-12-12**, 15 June 1990 12:00 UT, `-h 1 -Yh`:
+Astrolog's default is right and Swiss leaves the effect out. Measured
+15 June 1990 12:00 UT, `-h 1 -Yh`:
 
 | | Swiss | Prometheia | either, true positions (`-YT`) |
 |---|---|---|---|
@@ -1954,13 +1955,18 @@ with Nessus the one named exception at 10″ citing this entry.
 
 Stars differ by up to 19″. Heliocentric charts agree to the arcsecond.
 
-The difference is the Sun's bending of light: Prometheia applies it for this
-observer (9.3″ on Mars above, 0.04″ on the same body on 31 May 2020) and
-Swiss does not, the undeflected Prometheia position being Swiss's. The
-barycentre is within about two solar radii of the Sun's centre, often inside
-the Sun, where the formula for light passing at a distance no longer holds
-and there is nobody to say what is seen. Neither is corrected; `-YT` asks
-for true positions, which have no bending and agree.
+The difference is the Sun's bending of light. JPL Horizons, seen from the
+barycentre (`500@0`, "airless apparent" against "astrometric"), applies it:
+Mercury to Pluto at six dates from 1990 to 2023, 54 positions. Without the
+bending Prometheia is JPL's astrometric place to 0.0000″ in all 54. With it,
+it is JPL's apparent place to 0.001″ in 42, Mars's 9.338″ above among them.
+
+The other 12 have the Sun in the way. The barycentre is within about two
+solar radii of the Sun's centre, so the Sun covers much of the sky there, and
+behind it there is nothing to observe: JPL gives 0 for some and the untapered
+formula for others (up to 21″), Prometheia its taper (at most 2″).
+
+Swiss, when it is the source chosen, is left giving Swiss's answer.
 
 ## How to add an entry
 

@@ -12557,9 +12557,12 @@ this is the note that explains the wall of dialogs.
       macOS packages, Qt were not shipped. README's update line left
       `prometheia/` behind.
 
-    Not changed: barycentric apparent positions differ by the Sun's light
-    bending (EPHEMERIS_ACCURACY_REGISTRY.md 4.6). A planets file overwritten
-    with junk crashes inside Prometheia, which is theirs to fix.
+    Not changed: barycentric apparent positions differ from Swiss by the
+    Sun's light bending, and JPL Horizons sides with Prometheia
+    (EPHEMERIS_ACCURACY_REGISTRY.md 4.6). A planets file cut short or
+    zeroed is reported and Swiss answers; one filled with garbage under a
+    good header can still hang or crash inside Prometheia, and that is
+    closed as not worth a guard (the packages check ephem/ by digest).
 
 ## Features this fork adds to both builds
 
