@@ -27,6 +27,10 @@
 # you cast most, or "Planets, Other Years" for a second file consulted
 # outside the first one's span (with its kernel as "Asteroid perturbers").
 # A date outside every file falls back to the Swiss Ephemeris.
+#
+# The shipped pair is checked by digest: after cutting it again into ephem/ on
+# purpose, run tools/ci-verify-ephem.sh --write and commit the list. A cut for
+# your own use belongs in another folder (--out), which -Yi can name.
 set -eu
 cd "$(dirname "$0")/.."
 

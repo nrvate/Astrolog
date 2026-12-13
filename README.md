@@ -12,7 +12,9 @@ for writing animated GIFs, cgif (MIT; cgif-license.txt). A third is a
 git submodule, `prometheia/`: [Ephemeris
 Prometheia](https://github.com/nrvate/ephemeris-prometheia)
 (GPL-2.0-or-later), the ephemeris every chart is computed from by
-default -- clone with `--recursive`, or run `git submodule update --init`.
+default -- clone with `--recursive`, or run `git submodule update --init`,
+which is also what to run after a `git pull`. What it brings with it, and
+the terms of its data, are in third-party-licenses.txt.
 
 ## What this fork adds
 
@@ -115,6 +117,8 @@ about 150 MB, from a "Small-body catalog"
 [release](https://github.com/nrvate/ephemeris-prometheia/releases) of that
 project. The orbits are that catalog's and are as new as it is; what the
 tool asks JPL for is only the list of bodies, their names and their sizes.
+After changing anything in `ephem/` on purpose, run
+`tools/ci-verify-ephem.sh --write`: the files are checked by digest.
 A body outside both sets reads `0Ari00'00"` rather than failing,
 which is the signature to know: no file had it, and the position is not
 zero.
@@ -227,10 +231,9 @@ neither of the others reaches, in 224 renders; `tools/influence-matrix.sh`
 covers the influence charts. Run any of them against an older build of the
 tree and diff.
 
-It defaults to `-i nrvate.as`, the maintainer's settings file, which
-reaches the full ephemeris at `/swe`. The bundled `ephem/` resolves the
-same 39 bodies, so the release run runs the suite with `-Yi1 ephem` and
-gets the same count.
+It runs the shipped settings over the shipped `ephem/`, as the release
+does. `./run-qt-tests.sh -i tools/test-settings.as -Yi1 ephem` runs it
+again under a much changed settings file, which `make check-full` does too.
 
 The Windows build has a small suite of its own, driving the real binary
 under Wine:

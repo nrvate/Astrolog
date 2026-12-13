@@ -144,34 +144,112 @@ else
   skip "install round trip: needs ./astrolog and ./astrolog-qt"
 fi
 
+# ci-assert-submodule.sh: the recorded commit passes, another one and an edit
+# fail, a pin staged for the next commit passes, and so does a tree with no
+# .git. In a repository made here, so this tree's own state does not matter.
+G="$T/super"; mkdir -p "$G/prometheia"
+g() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$2" -q "$3" "$4" "$5"; }
+git init -q "$G"; git init -q "$G/prometheia"
+echo 1 > "$G/prometheia/f"; git -C "$G/prometheia" add f
+g "$G/prometheia" commit --no-verify -m one
+git -C "$G" add prometheia 2>/dev/null
+expect 0    "submodule: at the recorded commit" tools/ci-assert-submodule.sh "$G"
+echo 2 > "$G/prometheia/f"
+expect fail "submodule: the recorded commit, edited" tools/ci-assert-submodule.sh "$G"
+g "$G/prometheia" commit --no-verify -a -mtwo
+expect fail "submodule: at another commit" tools/ci-assert-submodule.sh "$G"
+git -C "$G" add prometheia 2>/dev/null
+expect 0    "submodule: the other commit, recorded" tools/ci-assert-submodule.sh "$G"
+mv "$G/prometheia/.git" "$T/promgit"
+expect fail "submodule: not checked out" tools/ci-assert-submodule.sh "$G"
+mv "$G/.git" "$T/supergit"
+expect 0    "submodule: a source tree with no .git" tools/ci-assert-submodule.sh "$G"
+
 # qt_windows_dist_audit.py: a complete staged Windows tree passes, and one
 # missing a single ephem/ file fails. Nothing ran its PASSING path before
 # a Windows runner did, and that path held a NameError -- dry run 5 on
 # 2026-10-25 failed there, after the whole Windows suite had passed.
 W="$T/windist"
-mkdir -p "$W/platforms" "$W/tls" "$W/icons" "$W/font" "$W/ephem"
+mkdir -p "$W/platforms" "$W/tls" "$W/icons" "$W/font"
+# The ephemeris is checked to the byte, so the staged trees need the real
+# files: one copy here, and hard links to that copy everywhere below. Break
+# one by removing it and writing a new file, never by writing into it.
+cp -R ephem "$T/ephem"
+cp -Rl "$T/ephem" "$W/ephem"
 for f in astrolog.exe Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Network.dll \
          Qt6WebSockets.dll vcruntime140.dll msvcp140.dll platforms/qwindows.dll \
          platforms/qoffscreen.dll tls/qschannelbackend.dll icons/astrolog16.png \
          icons/astrolog32.png icons/astrolog48.png astrlog1.ico astrlog3.ico \
          astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
          earth.bmp astrolog.htm changes.htm license.htm cgif-license.txt \
-         SHA256SUMS; do : > "$W/$f"; done
-for f in ephem/*; do : > "$W/$f"; done
+         third-party-licenses.txt SHA256SUMS; do : > "$W/$f"; done
 expect 0    "windows dist: a complete staged tree" python3 tools/qt_windows_dist_audit.py "$W"
 rm "$W/ephem/astrolog-bodies.epm"
 expect fail "windows dist: the Prometheia body catalog missing" python3 tools/qt_windows_dist_audit.py "$W"
+: > "$W/ephem/astrolog-bodies.epm"
+expect fail "windows dist: the body catalog there and empty" python3 tools/qt_windows_dist_audit.py "$W"
+rm "$W/ephem/astrolog-bodies.epm"; ln "$T/ephem/astrolog-bodies.epm" "$W/ephem/"
+rm "$W/third-party-licenses.txt"
+expect fail "windows dist: the third-party licences missing" python3 tools/qt_windows_dist_audit.py "$W"
+
+# ci-verify-ephem.sh: the committed files pass; one short, one missing and one
+# extra each fail. The .441 is the file whose damage a chart cannot show.
+E="$T/eph"; cp -Rl "$T/ephem" "$E"
+expect 0    "verify-ephem: this tree's ephem/" tools/ci-verify-ephem.sh ephem
+expect 0    "verify-ephem: a copy of it" tools/ci-verify-ephem.sh "$E"
+rm "$E/linux_p1900p2100.441"; head -c 1000000 ephem/linux_p1900p2100.441 > "$E/linux_p1900p2100.441"
+expect fail "verify-ephem: a truncated DE441 cut" tools/ci-verify-ephem.sh "$E"
+rm "$E/linux_p1900p2100.441"
+expect fail "verify-ephem: no DE441 cut" tools/ci-verify-ephem.sh "$E"
+ln "$T/ephem/linux_p1900p2100.441" "$E/"; : > "$E/extra.epm"
+expect fail "verify-ephem: a file the list does not name" tools/ci-verify-ephem.sh "$E"
+expect fail "verify-ephem: no such directory" tools/ci-verify-ephem.sh "$T/nodir"
+
+# ci-verify-data.sh: what tools/package-macos.sh asks of the .app, which no
+# machine here can build. Each licence file is asked for by removing it.
+D="$T/data"; mkdir -p "$D/font"; cp -Rl "$T/ephem" "$D/ephem"
+for f in astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
+         earth.bmp astrlog3.ico astrolog.htm changes.htm license.htm \
+         cgif-license.txt third-party-licenses.txt; do : > "$D/$f"; done
+expect 0    "verify-data: the data and the licences" tools/ci-verify-data.sh "$D"
+for f in license.htm cgif-license.txt third-party-licenses.txt astrolog.as; do
+  rm "$D/$f"
+  expect fail "verify-data: no $f" tools/ci-verify-data.sh "$D"
+  : > "$D/$f"
+done
+rm "$D/ephem/sb441-p1900p2100.bsp"
+expect fail "verify-data: no asteroid kernel" tools/ci-verify-data.sh "$D"
+
+# ci-verify-computes.py: the whole program passes; the same program beside
+# the Swiss files alone computes Chiron on the default chain and must fail.
+if [ -x ./astrolog ]; then
+  expect 0    "computes: ./astrolog, from either source" python3 tools/ci-verify-computes.py ./astrolog ephem
+  P="$T/noprom"; mkdir -p "$P/ephem"; cp ./astrolog astrolog.as atlas.as timezone.as "$P/"
+  ln "$T"/ephem/*.se1 "$P/ephem/"
+  expect fail "computes: Swiss files only, so Prometheia is dead" python3 tools/ci-verify-computes.py "$P/astrolog" ephem
+else
+  skip "computes: no ./astrolog here"
+fi
+expect fail "computes: a binary that does not exist" python3 tools/ci-verify-computes.py "$T/nobinary" ephem
+
+# build-check.sh's grading of what a container printed, which needs no
+# container: Docker builds are by hand, and this is their whole verdict.
+bc() { printf "$1" | tools/build-check.sh --verdict; }
+expect 0    "build-check: both sources and TLS" bc 'DEFAULT Chir: 16Can03\nPROMETHEIA Chir: 16Can03\nTLS 1 OpenSSL\n'
+expect fail "build-check: Prometheia reads 0Ari00" bc 'DEFAULT Chir: 16Can03\nPROMETHEIA Chir:  0Ari00\nTLS 1 OpenSSL\n'
+expect fail "build-check: no Prometheia line at all" bc 'DEFAULT Chir: 16Can03\nTLS 1 OpenSSL\n'
+expect fail "build-check: no TLS" bc 'DEFAULT Chir: 16Can03\nPROMETHEIA Chir: 16Can03\nTLS 0 \n'
 
 # ci-verify-package.sh: a tree with every required file and a manifest
 # that covers them passes; an empty tree, a missing data file, a
 # forbidden file and a stale manifest each fail.
 stage() {  # stage <dir>: the required payload as empty files, manifest written.
-  # Every file the tree's ephem/ ships, by name, because the check requires
-  # each of them -- the Swiss files and Ephemeris Prometheia's alike.
-  mkdir -p "$1/ephem" "$1/font"
-  for f in ephem/*; do : > "$1/$f"; done
+  # The ephemeris files are the real ones, hard links to one copy: the
+  # check reads every byte of them.
+  mkdir -p "$1/font"; cp -Rl "$T/ephem" "$1/ephem"
   for f in astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
            earth.bmp astrolog.htm changes.htm license.htm cgif-license.txt astrlog3.ico \
+           third-party-licenses.txt \
            astrolog.exe; do : > "$1/$f"; done
   (cd "$1" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 }
@@ -183,6 +261,8 @@ stage "$T/pkg2"; rm "$T/pkg2/ephem/seas_18.se1"
 expect fail "verify-package: the Chiron ephemeris missing" tools/ci-verify-package.sh "$T/pkg2"
 stage "$T/pkg5"; rm "$T/pkg5/ephem/astrolog-bodies.epm"
 expect fail "verify-package: the Prometheia body catalog missing" tools/ci-verify-package.sh "$T/pkg5"
+stage "$T/pkg6"; rm "$T/pkg6/license.htm"
+expect fail "verify-package: no license.htm" tools/ci-verify-package.sh "$T/pkg6"
 stage "$T/pkg3"; : > "$T/pkg3/nrvate.as"
 expect fail "verify-package: a forbidden file (nrvate.as) present" tools/ci-verify-package.sh "$T/pkg3"
 stage "$T/pkg4"; echo changed > "$T/pkg4/astrolog.as"

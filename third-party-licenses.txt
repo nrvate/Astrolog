@@ -1,0 +1,183 @@
+Third-party licences: what Ephemeris Prometheia brings into Astrolog
+==========================================================================
+
+Astrolog is free software under the GNU General Public License; the text is
+in license.htm, and the credits of Astrolog's own older parts, the Swiss
+Ephemeris among them, are in the program's About box and in astrolog.htm.
+The animated GIF writer's licence is cgif-license.txt, and the fonts' are in
+font/.
+
+This file covers Ephemeris Prometheia, which computes charts by default, and
+what is compiled or shipped with it. The licence texts below are quoted
+whole, as their own projects publish them.
+
+
+1. Ephemeris Prometheia
+==========================================================================
+
+Compiled into astrolog and astrolog-qt from
+https://github.com/nrvate/ephemeris-prometheia. Its sources say
+
+  SPDX-License-Identifier: GPL-2.0-or-later
+
+which is the licence in license.htm. Its source, at the commit this program
+was built from, is the prometheia/ submodule of Astrolog's source at
+https://github.com/nrvate/Astrolog.
+
+
+2. Zstandard (zstd)
+==========================================================================
+
+Reads the small-body catalog. Linked into the Windows and macOS programs;
+on Linux the distribution's own library is used.
+https://github.com/facebook/zstd
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+3. ERFA
+==========================================================================
+
+Prometheia's table of the Fairhead and Bretagnon series for TDB-TT is taken
+from ERFA v2.0.1, src/dtdb.c. https://github.com/liberfa/erfa
+
+Copyright (C) 2013-2023, NumFOCUS Foundation.
+All rights reserved.
+
+This library is derived, with permission, from the International
+Astronomical Union's "Standards of Fundamental Astronomy" library,
+available from http://www.iausofa.org.
+
+The ERFA version is intended to retain identical functionality to
+the SOFA library, but made distinct through different function and
+file names, as set out in the SOFA license conditions.  The SOFA
+original has a role as a reference standard for the IAU and IERS,
+and consequently redistribution is permitted only in its unaltered
+state.  The ERFA version is not subject to this restriction and
+therefore can be included in distributions which do not support the
+concept of "read only" software.
+
+Although the intent is to replicate the SOFA API (other than
+replacement of prefix names) and results (with the exception of
+bugs;  any that are discovered will be fixed), SOFA is not
+responsible for any errors found in this version of the library.
+
+If you wish to acknowledge the SOFA heritage, please acknowledge
+that you are using a library derived from SOFA, rather than SOFA
+itself.
+
+TERMS AND CONDITIONS
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1 Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+2 Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in
+  the documentation and/or other materials provided with the
+  distribution.
+
+3 Neither the name of the Standards Of Fundamental Astronomy Board,
+  the International Astronomical Union nor the names of its
+  contributors may be used to endorse or promote products derived
+  from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+
+4. Material under the Creative Commons Attribution 4.0 licence
+==========================================================================
+
+The licence is at https://creativecommons.org/licenses/by/4.0/legalcode
+
+Delta T before the observed years: the spline of Table S15 (version 2020) of
+the supplement to
+  Morrison, L. V., Stephenson, F. R., Hohenkerk, C. Y. & Zawilski, M. (2021),
+  "Addendum 2020 to 'Measurement of the Earth's rotation: 720 BC to AD
+  2015'", Proc. R. Soc. A 477: 20200776,
+  https://doi.org/10.1098/rspa.2020.0776 (figshare item 13885863),
+updating
+  Stephenson, F. R., Morrison, L. V. & Hohenkerk, C. Y. (2016), "Measurement
+  of the Earth's rotation: 720 BC to AD 2015", Proc. R. Soc. A 472: 20160404,
+  https://doi.org/10.1098/rspa.2016.0404.
+Changes made: the coefficients are rewritten as a table of the program's.
+
+Star names: the IAU Catalog of Star Names, IAU Working Group on Star Names.
+Changes made: the names are merged into one catalog with the other star data.
+
+
+5. Data whose publishers ask to be credited
+==========================================================================
+
+Stars: Yale Bright Star Catalogue, 5th revised edition (Hoffleit & Warren
+1991), CDS V/50; Hipparcos, the New Reduction (van Leeuwen 2007), CDS I/311;
+SIMBAD (Wenger et al. 2000), CDS; NASA HEASARC's Messier and NGC 2000.0
+tables.
+  This research has made use of the SIMBAD database and the VizieR catalogue
+  access tool, CDS, Strasbourg, France.
+
+Lunar eclipse series: Eclipse Predictions by Fred Espenak, NASA's GSFC.
+
+Sizes and classes in ephem/astrolog-bodies-*.txt marked (Johnston): Wm. Robert
+Johnston, "List of known trans-Neptunian objects",
+https://www.johnstonsarchive.net/astro/tnoslist.html.
+
+
+6. Public data
+==========================================================================
+
+Prometheia's documentation records these as in the public domain.
+
+From NASA's Jet Propulsion Laboratory, https://ssd.jpl.nasa.gov: the
+planetary ephemeris DE441, shipped as ephem/linux_p1900p2100.441 (a cut to
+1900-2100); the asteroid ephemeris sb441-n16, shipped as
+ephem/sb441-p1900p2100.bsp (the same cut); and the orbits of the Small-Body
+Database, shipped as ephem/astrolog-bodies.epm. The mean elements of the
+planets and the model of the lunar apsides were fitted to JPL's DE440.
+
+From the US Naval Observatory: observed Delta T and leap seconds
+(https://maia.usno.navy.mil/ser7/), and the IAU 2000A nutation series of USNO
+Circular 179 (Kaplan 2005).

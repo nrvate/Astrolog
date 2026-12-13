@@ -87,7 +87,8 @@ echo "== staging $ver"
 cp astrolog-qt "$app/Contents/MacOS/Astrolog"
 cp -R ephem font icons "$app/Contents/MacOS/"
 cp astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt astexo.csv \
-   earth.bmp cgif-license.txt astrlog3.ico "$app/Contents/MacOS/"
+   earth.bmp astrlog3.ico astrolog.htm changes.htm license.htm \
+   cgif-license.txt third-party-licenses.txt "$app/Contents/MacOS/"
 
 # The icon. The largest source art in this tree is 48x48, so every size
 # above that is an upscale and will look soft next to a modern app icon.
@@ -186,19 +187,10 @@ printf '   MacOS:     '; ls "$app/Contents/MacOS" | tr '\n' ' '; echo
 printf '   ephem:     '; ls "$app/Contents/MacOS/ephem" 2>/dev/null | wc -l | tr -d ' '
 printf ' files\n   Resources: '; ls "$app/Contents/Resources" | tr '\n' ' '; echo
 
-# That count was printed and never checked. Check it: the esoteric-body
-# files are most of the bundle's payload, and the Chiron assertion further
-# down cannot see them go -- seas_18.se1, where Chiron lives, was in the
-# original 12-file set and would still answer.
-# File by file, since ephem/ holds Ephemeris Prometheia's data as well as
-# the Swiss files, and a .se1 count cannot see the DE441 cut go.
-n_eph=0
-for f in ephem/*; do
-  n_eph=$((n_eph + 1))
-  [ -e "$app/Contents/MacOS/$f" ] || { echo "   FAILED: the bundle has no $f"; exit 1; }
-done
-[ "$n_eph" -gt 0 ] || { echo "   FAILED: this tree's ephem/ is empty"; exit 1; }
-echo "   ephem complete: all $n_eph files"
+# Everything the program reads, the licence texts, and every ephemeris file
+# to the byte: the list every package shares. The computation further down
+# cannot see an esoteric body's file go.
+tools/ci-verify-data.sh "$app/Contents/MacOS"
 
 # Does it depend on anything that will not be on the target machine? This
 # runs on a builder where Homebrew Qt exists, so a binary still linking
@@ -247,37 +239,11 @@ otool -L "$app/Contents/MacOS/Astrolog" | awk 'NR>1{print $1}' \
 echo " bundled-relative references, none pointing at Homebrew"
 
 echo "== does the bundled binary compute?"
-# stderr is kept and PRINTED ON EVERY FAILURE PATH, not only the missing
-# -line one. The first version showed it only when Chiron was absent, so
-# a Chiron reading 0Ari00 -- the ephemeris-not-found case, which is the
-# failure this is most likely to hit -- reported the symptom and threw
-# away Astrolog's own "not found in PATH '...'" line naming what it
-# searched. That is the fourth time in this project a check has discarded
-# the evidence it existed to collect.
-QT_QPA_PLATFORM=offscreen "$app/Contents/MacOS/Astrolog" \
-  -Yi1 "$app/Contents/MacOS/ephem" \
-  -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X -os "$out/chart.txt" \
-  >"$out/run.out" 2>&1 || true
-# The CHIRON line, not the whole chart. -R1 renders 118 bodies including
-# 32 planetary moons, whose files live in sat/ and are not in the bundled
-# ephem/ at all -- so "does 0Ari00 appear anywhere" can never pass here,
-# and failed v8.00-qt.5 on a bundle that was perfectly good. Chiron comes
-# from seas_18.se1, which IS bundled, which is exactly why every other
-# package check in this repository asserts on Chiron and nothing else.
-fail=""
-chir=$(grep '^Chir' "$out/chart.txt" 2>/dev/null | head -1)
-[ -n "$chir" ] || fail="no Chiron line"
-case $chir in *0Ari00*) fail="ephemeris not found: $chir" ;; esac
-if [ -n "$fail" ]; then
-  echo "   FAILED: $fail"
-  echo "   --- the program said ---"
-  sed 's/^/   /' "$out/run.out" | head -10
-  echo "   --- chart.txt, first 6 ---"
-  sed 's/^/   /' "$out/chart.txt" 2>/dev/null | head -6
-  exit 1
-fi
-grep '^Chir' "$out/chart.txt" | head -1 | sed 's/^/   /'
-rm -f "$out/chart.txt" "$out/run.out"
+# From the default source chain and from Ephemeris Prometheia alone, since
+# the Swiss files answer for a Prometheia that cannot. The script prints what
+# the program said when it fails, and says why Chiron.
+python3 tools/ci-verify-computes.py "$app/Contents/MacOS/Astrolog" \
+  "$app/Contents/MacOS/ephem"
 
 echo "== dmg"
 dmg="$out/astrolog-$ver-macos.dmg"
@@ -331,20 +297,7 @@ echo "== does the app inside the .dmg run?"
 vol=$(hdiutil attach "$dmg" -nobrowse -readonly | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
 [ -n "$vol" ] || { echo "   could not mount $dmg"; exit 1; }
 trap 'hdiutil detach "$vol" -quiet 2>/dev/null || true' EXIT
-"$vol/Astrolog.app/Contents/MacOS/Astrolog" \
-  -Yi1 "$vol/Astrolog.app/Contents/MacOS/ephem" \
-  -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X -os "$out/dmg.txt" \
-  >"$out/dmg.out" 2>&1 || true
-chir=$(grep '^Chir' "$out/dmg.txt" 2>/dev/null | head -1)
-bad=""
-[ -n "$chir" ] || bad="no Chiron line"
-case $chir in *0Ari00*) bad="ephemeris not found" ;; esac
-if [ -n "$bad" ]; then
-  echo "   FAILED from the mounted volume $vol: $bad"
-  sed 's/^/   /' "$out/dmg.out" | head -8
-  exit 1
-fi
-grep '^Chir' "$out/dmg.txt" | head -1 | sed 's/^/   /'
+python3 tools/ci-verify-computes.py "$vol/Astrolog.app/Contents/MacOS/Astrolog" \
+  "$vol/Astrolog.app/Contents/MacOS/ephem"
 codesign --verify --deep --strict "$vol/Astrolog.app" \
   && echo "   signature still verifies after packaging"
-rm -f "$out/dmg.txt" "$out/dmg.out"

@@ -145,21 +145,13 @@ jobs:
       # build writes no chart to stdout on any platform (measured on
       # Linux: the console build prints 136 lines, ./astrolog-qt prints
       # zero), and a WINDOWS-subsystem process has no stdout to write to
-      # anyway.
+      # anyway. The script asks twice, from the default chain and from
+      # Ephemeris Prometheia alone, and says why.
       - name: Does it run, and compute?
         shell: pwsh
         run: |
           $env:PATH = "$env:QTDIR\bin;$env:PATH"
-          $env:QT_QPA_PLATFORM = "offscreen"
-          $p = Start-Process -FilePath .\astrolog.exe -ArgumentList '-Yi1 ephem -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X -os chart.txt' -Wait -PassThru -NoNewWindow
-          "exit $($p.ExitCode)"
-          $chiron = (Get-Content chart.txt -ErrorAction SilentlyContinue | Where-Object { $_ -match '^Chir' } | Select-Object -First 1)
-          if (-not $chiron) {
-            "No Chiron line. chart.txt (first 12 lines):"
-            Get-Content chart.txt -TotalCount 12 -ErrorAction SilentlyContinue
-            exit 1 }
-          if ($chiron -match '0Ari00') { "EPHEMERIS NOT FOUND: $chiron"; exit 1 }
-          "Qt on Windows computes: $chiron"
+          python tools/ci-verify-computes.py .\astrolog.exe ephem
 
       # The whole suite, on Windows, with no desktop involved:
       # qoffscreen.dll is the trick, because a runner's "windows"

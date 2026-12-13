@@ -43,8 +43,8 @@ WHAT SHIPS, and why each entry is here:
                       and the first Windows run of the suite lost 8 of
                       its 15 failures to having NEITHER.
   *.as, sefstars.txt, the data, the same list tools/package.sh ships and
-  seorbel.txt,        tools/ci-verify-package.sh requires.
-  astexo.csv, earth.bmp, *.htm
+  seorbel.txt,        tools/ci-verify-data.sh requires; and the licences:
+  astexo.csv, earth.bmp, *.htm, cgif-license.txt, third-party-licenses.txt
   astrlog3.ico        the planet every dialog shows beside its title
                       (PixAstrologIconQt()). Win32 compiles it into the
                       .exe; the Qt build reads the file, and no package
@@ -72,7 +72,7 @@ DATA_FILES = ["astrolog.as", "atlas.as", "timezone.as",
               "sefstars.txt", "seorbel.txt", "astexo.csv", "earth.bmp",
               "astrlog1.ico", "astrlog3.ico",
               "astrolog.htm", "changes.htm", "license.htm",
-              "cgif-license.txt"]
+              "cgif-license.txt", "third-party-licenses.txt"]
 DATA_DIRS = ["ephem", "font", "icons"]
 EXTRA_PLUGINS = ["qoffscreen.dll", "qminimal.dll"]
 CRT_DLLS = ["msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
