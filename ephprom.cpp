@@ -434,6 +434,7 @@ static CONST char *rgszEpkStat[cepkStat] = {"planets, Sun, Moon",
 static CONST char *rgszEpkShort[cepkStat] = {"planet", "catalog",
   "node/apse", "hypothet.", "star", "moon", "centre"};
 
+#define msEphPromBusy 150  // a cast longer than this shows a wait cursor
 #define cEphPromHist 24    // log2 microsecond buckets: <1us .. >=8s
 
 typedef struct _ephpromlast {
@@ -1459,7 +1460,26 @@ flag FEphPromCompute(CONST EPHPROMQ *pq, EPHPROMANSWER rga[])
     return fFalse;
   g_rDeltaTSec = pq->rDeltaTSec;
   rgEphPromCur.clear();
+#ifdef QT
+  // A catalog body's first position away from the catalog's epoch
+  // integrates its orbit there, some 35 ms each: a first chart of 44 of
+  // them at 1950 is 1.5 seconds (measured 2026-12-12), and the next 0.2
+  // ms. A wait cursor once this cast has run long, so the quick ones do
+  // not flicker.
+  struct BUSYGUARD {
+    EPHPROMCLOCK::time_point t0; flag fBusy;
+    void Check() {
+      if (!fBusy && EPHPROMCLOCK::now() - t0 >
+        std::chrono::milliseconds(msEphPromBusy))
+        fBusy = FWaitCursorQt(fTrue);
+    }
+    ~BUSYGUARD() { if (fBusy) FWaitCursorQt(fFalse); }
+  } bg = {EPHPROMCLOCK::now(), fFalse};
+#endif
   for (int iObj = 0; iObj < pq->cobj; iObj++) {
+#ifdef QT
+    bg.Check();
+#endif
     CONST eph::Object *po = &pq->pargobj[iObj];
     EPHPROMANSWER *pa = &rga[iObj];
     CONST eph::Profile *ppf;
@@ -1653,6 +1673,15 @@ flag FEphPromCompute(CONST EPHPROMQ *pq, EPHPROMANSWER rga[])
             eph::kOErrDataMissing)));
           sprintf2(S(pa->szErr), "%s", err.message);
         }
+        // A planet or the Moon, refused inside the years the file covers:
+        // the file opened and its data cannot be read. The next source in
+        // the chain answers, and nothing on the chart would show it. Not
+        // the Sun, which a question from the Sun refuses rightly.
+        if (po->kind == eph::kObjBody && (FBetween(naif, 1, 9) ||
+          naif == 301 || naif == 399) && s != kPromErrCoverage &&
+          s != PROMETHEIA_ERROR_NOT_FOUND)
+          SetEphSubmitWarn("its planets file may be damaged, as it gave no "
+            "position for a date inside the years it covers");
         continue;
       }
       FillRow(ppf, &r, pa, rDeltaT, iRow);
@@ -1896,6 +1925,47 @@ static int NLookupProm(CONST char *sz, EPHMATCH *rgm, int cMax)
     cm++;
   }
   return cm;
+}
+
+CONST char *SzEphPromVersion(void)
+{
+  return prometheia_version();
+}
+
+CONST char *SzEphPromObjWhy(int obj)
+{
+  static char szWhy[cchSzMax + 8];
+  char rgszDate[2][24];
+  double jd1 = 0.0, jd2 = 0.0, jdA, jdB;
+  prometheia_error err;
+  int i, j, c, mon, day, yea;
+
+  for (i = 0; i < (int)rgEphPromLast.size(); i++) {
+    CONST EPHPROMLAST *pl = &rgEphPromLast[i];
+    if (pl->iObjQuery != obj || pl->nErr == 0)
+      continue;
+    // A chart outside the years of every planets file: said as dates,
+    // where the engine says it as Julian days.
+    c = pephProm == NULL ? 0 : prometheia_engine_ephemeris_count(pephProm);
+    for (j = 0; j < c; j++)
+      if (prometheia_engine_ephemeris_span(pephProm, j, &jdA, &jdB, NULL,
+        &err) == PROMETHEIA_OK) {
+        jd1 = jd2 == 0.0 ? jdA : Min(jd1, jdA);
+        jd2 = jd2 == 0.0 ? jdB : Max(jd2, jdB);
+      }
+    if (pl->nErr == eph::kOErrCoverage && jd2 != 0.0 &&
+      !FBetween(sEPS.rCastJd, jd1, jd2)) {
+      for (j = 0; j < 2; j++) {
+        JulianToMdy(j == 0 ? jd1 : jd2, &mon, &day, &yea);
+        sprintf2(S(rgszDate[j]), "%s", SzDate(mon, day, yea, 1));
+      }
+      sprintf2(S(szWhy), "the date is outside the years its planets files "
+        "cover, %s to %s", rgszDate[0], rgszDate[1]);
+    } else
+      sprintf2(S(szWhy), "%s", pl->szErr);
+    return szWhy;
+  }
+  return NULL;
 }
 
 // --------------------------------------------------------------------------
@@ -2293,9 +2363,11 @@ CONST char *SzEphPromDebug(void)
       else
         sprintf2(S(sz), "declined: %s (%s)", SzDbgErr(pl->nErr),
           pl->szErr);
-      DbgAdd("  %-14.14s %10s  %-10s %10s %11s  %s\n", pl->iObjQuery >= 0 ?
-        szObjDisp[pl->iObjQuery] : pl->szName, szN, rgszEpkShort[pl->nKind],
-        szC, szS, sz);
+      // A side call's index is not always an object's: a star's is its
+      // catalog number, and an asteroid listing's (-XE) is 10000 + n.
+      DbgAdd("  %-14.14s %10s  %-10s %10s %11s  %s\n", pl->nKind != epkStar
+        && FBetween(pl->iObjQuery, 0, objMax-1) ? szObjDisp[pl->iObjQuery] :
+        pl->szName, szN, rgszEpkShort[pl->nKind], szC, szS, sz);
     }
     for (i = 0; i < (int)rgstrSrc.size(); i++)
       DbgAdd("  %s[%c] %s\n", i == 0 ? "\n" : "", 'A' + Min(i, 25),

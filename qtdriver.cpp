@@ -1123,6 +1123,41 @@ void PrintWarningQt(CONST char *sz, flag fError)
 }
 
 
+// A message about the ephemeris (EphSay(), ephem.cpp). The startup chart is
+// cast before the window exists, so its warning goes to stderr, which a
+// user starting Astrolog from a menu never sees: keep it, and InteractQt()
+// shows it once the window is up.
+static QByteArray baEphNoticeQt;
+
+void EphNoticeQt(CONST char *sz)
+{
+  if (QApplication::instance() != NULL)
+    return;
+  if (!baEphNoticeQt.isEmpty())
+    baEphNoticeQt += "\n\n";
+  baEphNoticeQt += sz;
+}
+
+
+// Put up a wait cursor, or take it down: for a cast that has run long
+// (FEphPromCompute(), ephprom.cpp), around which no redraw has put one up.
+// Returns whether it did; "Show Hourglass" off means never, as for a redraw.
+static int cWaitCursorQt = 0;
+int CWaitCursorTestQt() { return cWaitCursorQt; }
+
+flag FWaitCursorQt(flag fOn)
+{
+  if (QApplication::instance() == NULL || (fOn && !qi.fHourglass))
+    return fFalse;
+  if (fOn) {
+    cWaitCursorQt++;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+  } else
+    QApplication::restoreOverrideCursor();
+  return fTrue;
+}
+
+
 // The third kind. PrintWarning() and PrintError() have routed here since
 // the port began; PrintNotice() did not, so it fell through to the plain
 // non-Windows path and wrote to STDERR -- invisible in a window. Windows
@@ -9860,6 +9895,10 @@ void InteractQt()
   ShutdownQt();
   exit(nT);
 #endif
+  if (!baEphNoticeQt.isEmpty())
+    QTimer::singleShot(0, gi.qwind, []() {
+      PrintWarningQt(baEphNoticeQt.constData(), fFalse);
+    });
   gi.qapp->exec();
   qi.fReady = false;
 }

@@ -24009,6 +24009,166 @@ LRestore:
 // Reported by the Prometheia project from OUTSIDE: they cast through
 // "-bE server" in a build with no transport, got a chart rather than a
 // refusal, and could not tell from the output that anything was wrong.
+#ifdef PROMETHEIA
+extern int CWaitCursorTestQt();
+
+// Cast the chart on screen's settings at noon UT on January 1 of a year,
+// and answer with what the user was told.
+static char szEphSaidQt[cchSzLine];
+static CONST char *SzEphCastSaysQt(int yea)
+{
+  OraclePinUtQt(yea, 1, 1, 12.0);
+  SetWarningCapture(szEphSaidQt, sizeof(szEphSaidQt));
+  CastChart(0);
+  SetWarningCapture(NULL, 0);
+  return szEphSaidQt;
+}
+
+// Prometheia, answering, and saying what it runs without.
+static flag (*pfnPromSubmitQt)(EPHQUERY *);
+static flag FSubmitWarnQt(EPHQUERY *pq)
+{
+  flag f = pfnPromSubmitQt(pq);
+  SetEphSubmitWarn("the asteroid catalog 'x.epm' was not found");
+  return f;
+}
+
+// The user is told when the ephemeris selected could not be used and
+// another answered, once per cause; a date or a body handed on is how the
+// chain is meant to run, and says nothing.
+static void TestEphNoticeQt()
+{
+  EphSelBorrow bChain("prometheia,swiss");
+  CI ciSav = ciCore;
+  QByteArray baEph(SzSet(us.rgszEphParam[epPrometheiaEphemeris]));
+  CONST char *sz;
+  EPHQUERY eq;
+  int rgisrc[1], i, cCur;
+  flag fHourSav;
+
+  FEphParamSet(epPrometheiaEphemeris, "");
+  sz = SzEphCastSaysQt(1990);
+  Check(!FSzSet(sz), "a cast Prometheia answers says nothing (\"%s\")", sz);
+  sz = SzEphCastSaysQt(1850);
+  Check(!FSzSet(sz) && planet[oSun] != 0.0, "nor does a date handed to the "
+    "Swiss files (\"%s\")", sz);
+  FEphParamSet(epPrometheiaEphemeris, "missing-a.441");
+  sz = SzEphCastSaysQt(1990);
+  Check(strstr(sz, "Ephemeris Prometheia could not be used") != NULL &&
+    strstr(sz, "missing-a.441") != NULL &&
+    strstr(sz, "Swiss Ephemeris files instead") != NULL && planet[oSun] != 0.0,
+    "a planets file that is not there is said, with what answered instead "
+    "(\"%s\")", sz);
+  sz = SzEphCastSaysQt(1991);
+  Check(!FSzSet(sz), "and not again on the next cast (\"%s\")", sz);
+  FEphParamSet(epPrometheiaEphemeris, "missing-b.441");
+  sz = SzEphCastSaysQt(1991);
+  Check(strstr(sz, "missing-b.441") != NULL, "another cause is said "
+    "(\"%s\")", sz);
+  FEphParamSet(epPrometheiaEphemeris, "");
+  SzEphCastSaysQt(1991);
+  FEphParamSet(epPrometheiaEphemeris, "missing-b.441");
+  sz = SzEphCastSaysQt(1991);
+  Check(strstr(sz, "missing-b.441") != NULL, "and the same one, after the "
+    "engine has worked in between (\"%s\")", sz);
+  FEphParamSet(epPrometheiaEphemeris, "");
+
+  // An opened engine that lacks something, said once.
+  SzEphCastSaysQt(1991);
+  pfnPromSubmitQt = ephsrcPrometheia.FSubmit;
+  ephsrcPrometheia.FSubmit = FSubmitWarnQt;
+  sz = SzEphCastSaysQt(1992);
+  Check(strstr(sz, "Ephemeris Prometheia: the asteroid catalog 'x.epm' was "
+    "not found.") != NULL, "what an open source lacks is said (\"%s\")", sz);
+  sz = SzEphCastSaysQt(1993);
+  Check(!FSzSet(sz), "once (\"%s\")", sz);
+  ephsrcPrometheia.FSubmit = pfnPromSubmitQt;
+
+  // Nothing answering: the engine's reason, in years; and the latch that
+  // keeps an animation quiet does not swallow the next, different failure.
+  {
+    EphSelBorrow bAlone("prometheia");
+    sz = SzEphCastSaysQt(2200);
+    Check(strstr(sz, "outside the years its planets files cover") != NULL &&
+      strstr(sz, "2100") != NULL, "a date nothing covers is refused with the "
+      "engine's reason (\"%s\")", sz);
+    sz = SzEphCastSaysQt(2201);
+    Check(!FSzSet(sz), "once (\"%s\")", sz);
+    FEphParamSet(epPrometheiaEphemeris, "missing-c.441");
+    sz = SzEphCastSaysQt(1990);
+    Check(strstr(sz, "missing-c.441") != NULL, "and a different failure "
+      "after it is still said (\"%s\")", sz);
+    FEphParamSet(epPrometheiaEphemeris, "");
+  }
+
+  // One body nothing here has, 987654, beside others that answered.
+  {
+    int nObjSav = rgObjSwiss[0], nTypSav = rgTypSwiss[0];
+    flag fIgnSav = ignore[custLo];
+    Borrow bNObj(is.nObj, (int)oNorm);
+    rgObjSwiss[0] = 987654; rgTypSwiss[0] = 1;
+    ignore[custLo] = fFalse;
+    sz = SzEphCastSaysQt(1990);
+    Check(strstr(sz, "No ephemeris source could compute") != NULL &&
+      strstr(sz, "20987654") != NULL && strstr(sz, "It reads") != NULL,
+      "one body no source has is named, with the engine's reason (\"%s\")",
+      sz);
+    sz = SzEphCastSaysQt(1991);
+    Check(!FSzSet(sz), "once (\"%s\")", sz);
+    rgObjSwiss[0] = nObjSav; rgTypSwiss[0] = nTypSav;
+    ignore[custLo] = fIgnSav;
+  }
+
+  // The Debug window's last cast names a side call's objects by what they
+  // are: 10433 is asteroid 433 in an asteroid listing, not object 10433,
+  // and star 5 is not Mars.
+  rgisrc[0] = IEphSrcFromKey("prometheia");
+  {
+    char szStar[cchSzMax] = "Sirius";
+    QString str;
+    EphQueryInit(&eq, 2451545.0);
+    FEphQueryAdd(&eq, SE_AST_OFFSET + 433, 0, oEar, NULL);
+    FEphQueryAdd(&eq, oMar, 0, oEar, szStar);
+    FEphSubmitChain(&eq, rgisrc, 1);
+    str = QString::fromUtf8(SzEphPromDebug());
+    str = str.mid(str.indexOf("LAST CAST ("));
+    Check(str.contains(QRegularExpression("\n  20000433 +20000433 ")) &&
+      str.contains("\n  Sirius") && !str.contains("\n  Mars"),
+      "the Debug window names an asteroid listing's body and a star "
+      "(\"%s\")", str.left(400).toLocal8Bit().constData());
+  }
+
+  // A cast that runs long puts up a wait cursor, and a quick one does not:
+  // twenty orbits integrated from the catalog's epoch, then the same again
+  // from what the engine kept. Under "=Wh", which menu-actions leaves
+  // either way: off, nothing shows one.
+  fHourSav = FHourglassQt();
+  FProcessCommandLine("=Wh");
+  EphPromStop();
+  EphQueryInit(&eq, 2415020.5 + 365.25*5.0);
+  for (i = 0; i < cObjSel && eq.cobj < 20; i++)
+    if (rgObjSel[i].nTyp == 1)
+      FEphQueryAdd(&eq, SE_AST_OFFSET + rgObjSel[i].nObj, 0, oEar, NULL);
+  cCur = CWaitCursorTestQt();
+  FEphSubmitChain(&eq, rgisrc, 1);
+  Check(CWaitCursorTestQt() == cCur + 1 &&
+    QApplication::overrideCursor() == NULL, "a first cast of %d asteroids at "
+    "1905 shows a wait cursor, and takes it down (%d)", eq.cobj,
+    CWaitCursorTestQt() - cCur);
+  for (i = 0; i < eq.cobj; i++)
+    eq.rgisrc[i] = ephSrcNone;
+  cCur = CWaitCursorTestQt();
+  FEphSubmitChain(&eq, rgisrc, 1);
+  Check(CWaitCursorTestQt() == cCur, "and the next one, quick, does not");
+  FProcessCommandLine(fHourSav ? "=Wh" : "_Wh");
+
+  FEphParamSet(epPrometheiaEphemeris, baEph.constData());
+  ciCore = ciSav;
+  CastChart(0);
+}
+#endif
+
+
 static void TestEphNoSourceQt()
 {
   flag fNoEphSav = is.fNoEphFile;
@@ -24071,6 +24231,8 @@ static void TestEphNoSourceQt()
     "has no transport; see the comment here)\n");
 
 #ifdef PROMETHEIA
+  TestEphNoticeQt();
+
   // A LOCAL source that cannot open must say so too. The warning above is
   // withheld while a source is still connecting, and Prometheia's state
   // read "connecting" for every failure but one spelt "failed: ..." -- so

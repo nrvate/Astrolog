@@ -352,6 +352,11 @@ extern void SzEphPromSpans(char *sz, int cch);
 // The Debug window's report, and its statistics' reset (ephprom.cpp).
 extern CONST char *SzEphPromDebug(void);
 extern void EphPromDebugReset(void);
+// Why this source did not answer an object of the cast just made, in plain
+// words, or NULL when it was not asked (ephprom.cpp).
+extern CONST char *SzEphPromObjWhy(int obj);
+// The library's version, "0.7.3", for the credits.
+extern CONST char *SzEphPromVersion(void);
 #define cEphSrcPrometheia 1
 #else
 #define cEphSrcPrometheia 0

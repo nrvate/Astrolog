@@ -1229,33 +1229,10 @@ void ComputeEphem(real t)
         if (isrcGeo != ephSrcNone)
           fGeoAny = FEphSubmitChain(&eqGeo, &isrcGeo, 1);
       }
-      // A chain that answered NOTHING is the one failure that looks like a
-      // success: every body at 0Ari00'00", no error, and the houses right,
-      // because they come from the time and place rather than from an
-      // ephemeris. Reported from the other side of the wire by the
-      // Prometheia project, who cast a chart through "-bE server" in a
-      // build with no transport and got a chart rather than a refusal.
-      // The sources' own reasons are carried out, because "no ephemeris
-      // source could answer" without a why is nearly as unhelpful as
-      // silence.
-      // ... unless a source is still connecting, in which case the cast
-      // is about to be made again with an answer (the Qt backend recasts
-      // on WELCOME). Warning here would print an alarm and then draw the
-      // right chart a moment later, which is worse than silence.
-      // ... and only when the geocentric half answered nothing either:
-      // "every body" was said of a Horizons cast whose planets had all
-      // come back, because the rest had not (found 2026-10-25).
-      if (eq.cobj > 0 && !FEphSubmit(&eq) && !fGeoAny && !is.fNoEphFile &&
-        !FEphChainConnecting()) {
-        // A line: the reasons alone can be longer than cchSzMax.
-        char szNo[cchSzLine];
-        is.fNoEphFile = fTrue;
-        sprintf2(S(szNo), "No ephemeris source could answer this chart%s%s. "
-          "Every body reads 0Ari00'00\".",
-          FSzSet(SzEphNoSourceWhy()) ? ": " : "",
-          FSzSet(SzEphNoSourceWhy()) ? SzEphNoSourceWhy() : "");
-        PrintWarning(szNo);
-      }
+      // What went unanswered, or came from another source than the one
+      // selected because that one did not open, is said there.
+      FEphSubmit(&eq);
+      EphNoticeCast(&eq, fGeoAny);
     }
   }
 #endif
@@ -4655,7 +4632,7 @@ flag FSwissPlanet(int ind, real jd, int indCent,
 
   // Clean up and return position.
   if (nRet < 0) {
-    if (!is.fNoEphFile) {
+    if (!FEphKeepSwissErr(serr) && !is.fNoEphFile) {
       is.fNoEphFile = fTrue;
 #ifdef WIN
       sprintf2(S(szErr),

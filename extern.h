@@ -621,6 +621,9 @@ extern flag FEphQueryAdd P((EPHQUERY *, int, int, int, char *));
 extern flag FEphFallbackNotice P((void));
 extern CONST char *SzEphNoSourceWhy P((void));
 extern void SetEphSubmitWhy P((CONST char *));
+extern void SetEphSubmitWarn P((CONST char *));
+extern flag FEphKeepSwissErr P((CONST char *));
+extern void EphNoticeCast P((CONST EPHQUERY *, flag));
 extern flag FEphChainConnecting P((void));
 extern int NSwissEphem P((void));
 extern int SwissSetEphemCast P((int));
@@ -1383,6 +1386,8 @@ extern flag API DlgAbout    P((HWND, uint, WORD, LONG));
 extern int NProcessSwitchesQt P((int, PARSEIN *));
 /* Free what the Qt backend allocated through PAllocate(), at exit.      */
 extern void FinalizeQt P((void));
+extern void EphNoticeQt P((CONST char *));
+extern flag FWaitCursorQt P((flag));
 extern flag FGetUrlQt P((CONST char *, CONST char *));
 /* Settings this build stores for the -W switch family, so that      */
 /* FOutputSettings() can write back what NProcessSwitchesQt() read.  */
