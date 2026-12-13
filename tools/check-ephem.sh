@@ -1,5 +1,6 @@
 #!/bin/sh
-# Every file in ephem/ is really a Swiss Ephemeris file.
+# Every file in ephem/ is the committed one, and every .se1 is really a
+# Swiss Ephemeris file.
 #
 #   tools/check-ephem.sh
 #
@@ -22,13 +23,16 @@
 # until an animation reached that far back. So the second half compares
 # the planet and Moon files against Moshier over their whole range --
 # tools/ephem-sweep.cpp, which says why that reference and that threshold.
-# About 15 seconds, most of it compiling the vendored Swiss sources into
-# the probe; it fails on the file that shipped (35 samples, 110 degrees)
+# About a minute and a half (measured 2026-12-12); it fails on the file that shipped (35 samples, 110 degrees)
 # and on a directory with no files in it. The asteroid files have no
 # Moshier to compare with.
+#
+# Before either, every file's digest against tools/ephem-digests.txt: the
+# one check here that sees Ephemeris Prometheia's files.
 set -eu
 cd "$(dirname "$0")/.."
 [ -d ephem ] || { echo "no ephem/ directory"; exit 2; }
+tools/ci-verify-ephem.sh ephem
 bad=0; n=0
 for f in ephem/*.se1; do
   n=$((n + 1))

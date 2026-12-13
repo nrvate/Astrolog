@@ -27,8 +27,16 @@ Writes into --out (default ephem/):
   astrolog-bodies-distant-unnumbered.txt ... provisional designation only
 Each listing is sorted by absolute magnitude H, brightest (largest) first;
 bodies with no H follow, numbered ones by number, then the rest by name.
+Its last column, spkid, is JPL's number for the body: what to type in Astrolog
+for one that has no asteroid number.
 --research FILE also writes every body beyond 7.5 AU, whatever its orbit,
 with a "shipped" column -- the list for looking through, not for shipping.
+
+--catalog is a full Prometheia catalog, which is not in this tree: download
+sbdb-YYYYMMDD.epm (about 150 MB) from a "Small-body catalog" release at
+https://github.com/nrvate/ephemeris-prometheia/releases, and check it against
+the .sha256 beside it. This tool cuts that file; it does not fetch orbits from
+JPL, so the shipped orbits are as new as the catalog named.
 
 The inputs are fetched once into --work and reused from there: two SBDB
 query-API requests (the bodies beyond 7.5 AU, and numbered 1-10000, with
@@ -205,8 +213,8 @@ def sortkey(o):
 
 
 COLS = ['number', 'name', 'designation', 'class', 'jclass', 'H', 'D_km', 'albedo',
-        'D_source', 'a', 'e', 'i', 'q', 'Q', 'U', 'arc_yr', 'n_obs', 'first_obs', 'last_obs', 'spkid']
-SHOWN = 15   # the .txt shows the columns through U
+        'D_source', 'a', 'e', 'i', 'q', 'Q', 'U', 'spkid', 'arc_yr', 'n_obs', 'first_obs', 'last_obs']
+SHOWN = 16   # the .txt shows the columns through spkid
 
 
 def row(o, shipped):
@@ -218,9 +226,9 @@ def row(o, shipped):
          f(d, '%.0f' if (d or 0) >= 10 else '%.1f' if (d or 0) >= 1 else '%.3f'),
          f(o['alb'], '%.3f'), o['Dsrc'], f(o['a'], '%.3f'), f(o['e'], '%.3f'),
          f(o['i'], '%.2f'), f(o['q'], '%.3f'), f(o['ad'], '%.2f'),
-         '' if o['U'] is None else str(o['U']),
+         '' if o['U'] is None else str(o['U']), o['spkid'],
          f(o['data_arc'] / 365.25 if o['data_arc'] else None, '%.1f'),
-         f(o['n_obs_used'], '%d'), o['first_obs'] or '', o['last_obs'] or '', o['spkid']]
+         f(o['n_obs_used'], '%d'), o['first_obs'] or '', o['last_obs'] or '']
     if shipped is not None:
         r.insert(SHOWN, 'yes' if o['spkid'] in shipped else 'no')
     return r
@@ -237,7 +245,7 @@ def listing(path, title, bodies, sources, shipped=None):
         f.write('D_km: measured where a source gives one, else estimated from H and the albedo\n'
                 'shown (class in brackets; "~" = class guessed from the elements).\n'
                 'U: the orbit condition code, 0 best .. 9 worst.\n' + sources + '\n')
-        f.write('%5s  %s\n' % ('#', '  '.join(c.ljust(w[k]) for k, c in enumerate(cols))))
+        f.write('%5s  %s\n' % ('#', '  '.join(c.ljust(w[k]) for k, c in enumerate(cols)).rstrip()))
         for k, r in enumerate(rows, 1):
             f.write('%5d  %s\n' % (k, '  '.join(r[x][:w[x]].ljust(w[x]) for x in range(n)).rstrip()))
 

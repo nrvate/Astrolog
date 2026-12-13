@@ -16,14 +16,15 @@
 # whether TLS works at run time (wss:// needs it), then casts a chart with the
 # console one and requires Chiron to be a real position -- 0Ari00 means
 # the ephemeris was not found, which is what a broken data path looks
-# like rather than a broken build.
+# like rather than a broken build. Twice: from the default source chain, and
+# from Ephemeris Prometheia alone, because the Swiss files answer Chiron for
+# a Prometheia that was built wrong and the default chain cannot tell.
 #
 # The package names per distribution are the useful output: they are what
 # README.md tells a user to install, and they are wrong often enough that
 # guessing them is not good enough.
 set -eu
 cd "$(dirname "$0")/.."
-command -v docker >/dev/null || { echo "docker not found"; exit 2; }
 
 # image | one shell line installing a compiler, make, pkg-config, X11 and Qt
 recipe() {
@@ -57,6 +58,12 @@ IMAGES='ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13
 # where "--readme" would find it empty.
 ALL_IMAGES=$IMAGES
 
+# A file's first command starting that way, with its continuation lines.
+instruction() {
+  awk -v w="$1" 'index($0, w) == 1 { on = 1 } on { c = sub(/ *\\$/, ""); sub(/^ */, "");
+    s = s (s == "" ? "" : " ") $0; if (!c) { print s; exit } }' "$2"
+}
+
 # The package names here and the ones README.md tells a user to install
 # are two copies of one fact, and the second copy was wrong: until
 # 2026-09-05 the README told Rocky and Alma users to install
@@ -78,6 +85,14 @@ check_readme() {
     | grep -vE '^#' | tr ' ' '\n' \
     | grep -E '^(g\+\+|gcc|gcc-c\+\+|make|pkg-config|pkgconf|pkgconf-pkg-config|libx11-dev|libX11-devel|libx11|libzstd-dev|libzstd-devel|zstd|zstd-dev|qt6-base|qt6-websockets|qt[56]?-?[a-z-]*dev[a-z]*)$' \
     | sort -u)
+  # The release notes repeat README.md's Debian line and its clone. They are a
+  # third copy: theirs lacked libzstd-dev and --recursive for six weeks.
+  for want in 'sudo apt install' 'git clone'; do
+    a=$(instruction "$want" README.md); b=$(instruction "$want" "${NOTES:-tools/release-notes.md}")
+    [ -n "$a" ] && [ "$a" = "$b" ] || {
+      echo "THE RELEASE NOTES' \"$want\" IS NOT README.md's:"
+      echo "   README.md:     $a"; echo "   release notes: $b"; return 1; }
+  done
   only_here=$(comm -23 <(printf '%s\n' "$ours") <(printf '%s\n' "$theirs"))
   only_there=$(comm -13 <(printf '%s\n' "$ours") <(printf '%s\n' "$theirs"))
   [ -z "$only_here$only_there" ] && { echo "== README package names match this script's"; return 0; }
@@ -88,10 +103,32 @@ check_readme() {
   return 1
 }
 
+# What one container printed, graded: one line, and nonzero unless it is ok.
+# A function reading stdin so tools/ci-selftest.sh can feed it bad output
+# without a container ("--verdict").
+verdict() {
+  out=$(cat)
+  chiron=$(printf '%s\n' "$out" | sed -n 's/^DEFAULT \(Chir.*\)/\1/p' | head -1)
+  prom=$(printf '%s\n' "$out" | sed -n 's/^PROMETHEIA \(Chir.*\)/\1/p' | head -1)
+  tls=$(printf '%s\n' "$out" | grep -E '^TLS ' | head -1 || true)
+  case ${chiron:-none} in
+    *0Ari00*|none) echo "BUILT, BAD CHART: ${chiron:-none}"; return 1 ;;
+  esac
+  case ${prom:-none} in
+    *0Ari00*|none) echo "BUILT, PROMETHEIA DOES NOT ANSWER: ${prom:-none}"; return 1 ;;
+  esac
+  case ${tls:-none} in
+    "TLS 1"*) echo "ok   $chiron   ${tls#TLS 1 }" ;;
+    *) echo "BUILT, NO TLS AT RUN TIME (${tls:-no probe output}): wss:// cannot connect"; return 1 ;;
+  esac
+}
+
+[ "${1:-}" != "--verdict" ] || { verdict; exit $?; }
 [ "${1:-}" != "--readme" ] || { check_readme; exit $?; }
 [ "${1:-}" != "--list" ] || { echo $IMAGES; exit 0; }
 [ $# -eq 0 ] || IMAGES="$*"
 
+command -v docker >/dev/null || { echo "docker not found"; exit 2; }
 check_readme || fail_readme=1
 src=$(mktemp -d); trap 'rm -rf "$src"' EXIT
 git archive HEAD | tar -x -C "$src"
@@ -114,7 +151,10 @@ for img in $IMAGES; do
       $rec
       make astrolog -j4 >/tmp/b1.log 2>&1 || { echo CONSOLE_BUILD_FAILED; tail -15 /tmp/b1.log; exit 1; }
       make qt -j4      >/tmp/b2.log 2>&1 || { echo QT_BUILD_FAILED;      tail -15 /tmp/b2.log; exit 1; }
-      ./astrolog -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X -Yi1 ephem | grep -E '^Chir' | head -1
+      for src in DEFAULT PROMETHEIA; do
+        be=; [ \$src = DEFAULT ] || be='-bE prometheia'
+        ./astrolog \$be -qa 6 15 1990 12:00 0 122W19 47N36 -R1 _X -Yi1 ephem </dev/null | sed -n \"s/^Chir/\$src Chir/p\" | head -1
+      done
       # TLS at run time: the Ephemeris Server backend reaches a public
       # server over wss://, and Qt finds its TLS support when the program
       # runs -- Qt 6 as a plugin, Qt 5 by loading OpenSSL -- so a build
@@ -128,15 +168,7 @@ for img in $IMAGES; do
         || { echo TLS_PROBE_BUILD_FAILED; tail -8 /tmp/b3.log; exit 1; }
       QT_QPA_PLATFORM=offscreen /tmp/tls; echo
     " 2>&1) || { echo "FAILED"; printf '%s\n' "$out" | sed 's/^/    /' | tail -16; fail=1; continue; }
-  chiron=$(printf '%s\n' "$out" | grep -E '^Chir' | head -1 || true)
-  tls=$(printf '%s\n' "$out" | grep -E '^TLS ' | head -1 || true)
-  case ${chiron:-none} in
-    *0Ari00*|none) echo "BUILT, BAD CHART: ${chiron:-none}"; fail=1; continue ;;
-  esac
-  case ${tls:-none} in
-    "TLS 1"*) echo "ok   $chiron   ${tls#TLS 1 }" ;;
-    *) echo "BUILT, NO TLS AT RUN TIME (${tls:-no probe output}): wss:// cannot connect"; fail=1 ;;
-  esac
+  printf '%s\n' "$out" | verdict || fail=1
 done
 [ $fail -eq 0 ] || { echo "== at least one distribution cannot build this tree, or has no TLS"; exit 1; }
-echo "== every distribution built both binaries, computed Chiron, and has TLS"
+echo "== every distribution built both binaries, computed Chiron from either source, and has TLS"

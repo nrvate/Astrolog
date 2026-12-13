@@ -542,6 +542,8 @@ inline bool NaifFromSwissBody(int32_t ipl, int32_t *pnaif) {
   else if (ipl == SE_CHIRON) *pnaif = 20002060;
   else if (ipl == SE_PHOLUS) *pnaif = 20005145;
   else if (ipl >= SE_CERES && ipl <= SE_VESTA) *pnaif = 20000001 + (ipl - SE_CERES);
+  else if (ipl == SE_AST_OFFSET + 134340 || ipl == SE_AST_OFFSET + 20134340)
+    *pnaif = 9;   // Pluto by its asteroid number: the planet, as Swiss answers
   else if (ipl > SE_AST_OFFSET + 20000000)
     // Not an asteroid number but an SPK-ID already: an unnumbered body's
     // (2026 ED138 is 54667839) is its only number, and is what its .se1
@@ -567,7 +569,9 @@ inline bool ObjectFromSwiss(int32_t ipl, int point, int32_t nodMethod, Object *o
     o->kind = kObjOrbitPoint;
     o->point = (uint8_t)point;
     if (o->naif == 10 || o->naif == 0) return false;   // no orbit (3.5a)
-    if (nodMethod == SE_NODBIT_MEAN) o->method = kMethMean;
+    // Mean elements exist for the planets; asked for a small body's mean
+    // node or apsis, Swiss answers the osculating one, so that is the question.
+    if (nodMethod == SE_NODBIT_MEAN) o->method = o->naif >= 20000000 ? kMethOsculating : kMethMean;
     else if (nodMethod == SE_NODBIT_OSCU) o->method = kMethOsculating;
     else if (nodMethod == (SE_NODBIT_OSCU | SE_NODBIT_FOPOINT) && point == kPtApo) o->method = kMethFocal;
     else return false;

@@ -2,7 +2,7 @@
 # Drive the real Windows build under Wine, on a private display.
 #
 #   tools/windrive.sh run tools/scenarios/win-objectsel.txt
-#   tools/windrive.sh run SCRIPT --args "-i nrvate.as"
+#   tools/windrive.sh run SCRIPT --args "-Yi1 ephem"
 #   tools/windrive.sh shell            # leave it running, print the display
 #
 # Wine has no AT-SPI, so unlike tools/qtdrive.sh this cannot address a
@@ -61,10 +61,10 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Bigger than the real config asks for. nrvate.as sets ":Xw 1260 1260"
-# and the sidebar adds 240, so the window is 1500x1260; on a smaller
-# screen it overflows and the menu bar is off the visible area, which
-# looks exactly like the app failing to draw.
+# Bigger than any config here asks for. tools/test-settings.as sets
+# ":Xw 1260 1260" and the sidebar adds 240, so the window is 1500x1260;
+# on a smaller screen it overflows and the menu bar is off the visible
+# area, which looks exactly like the app failing to draw.
 Xvfb "$DISP" -screen 0 1920x1200x24 >/dev/null 2>&1 &
 XPID=$!
 sleep 2

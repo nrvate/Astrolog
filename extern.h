@@ -259,6 +259,9 @@ extern CONST char *szAspectDisp[cAspect2+1],
 // and the -YD settings writer both rest on that convention. Write the
 // name only through SetObjDisp(), which keeps the convention true.
 #define FObjDispCustom(obj) (szObjDisp[obj] != szObjName[obj])
+// A display name -Ye could not find, "???" or with a point "???Nor", which
+// is not a name the user gave.
+#define FObjDispUnknown(sz) FEqSzSubI(szObjUnknown, sz)
 
 extern CONST real rObjDist[oNorm+1], rObjYear[oNorm+1], rObjDay[oNorm+1],
   rObjMass[oPlu+1], rObjAxis[oPlu+1];
@@ -371,6 +374,7 @@ extern void PrintProgress P((CONST char *));
 extern void PrintNotice P((CONST char *));
 extern void SetWarningCapture P((char *, int));
 extern flag FWarningCaptured P((CONST char *));
+extern void EphSay P((CONST char *));
 extern void PrintWarning P((CONST char *));
 extern void PrintError P((CONST char *));
 extern flag FErrorArgc P((CONST char *, int, int));
@@ -479,6 +483,7 @@ extern flag FInputData P((CONST char *));
 extern void SzUrlJPLHorizons P((int, CONST CI *, flag, real, real, real,
   char *, int));
 extern flag FParseJPLHorizons P((FILE *, PT3R *, char *, int));
+extern flag fJPLNoAnswer;
 extern flag GetJPLHorizonsAt P((int, CONST CI *, real *, real *, real *,
   real *, real *, real *, char *));
 extern flag GetJPLHorizons P((int,
@@ -571,6 +576,7 @@ extern void ObjSelLookup P((char *, int, char *, int, CONST char *));
 extern flag FObjSelNameKept P((CONST char *, CONST char *, CONST char *,
   CONST char *));
 extern flag FObjSelFlagRun P((CONST char *));
+extern flag FObjSelAsteroid P((CONST char *, int *));
 extern void ObjDefGet P((int, OBJDEF *));
 extern void ObjDefSet P((int, CONST OBJDEF *));
 extern flag FObjIsCOBOf P((int, int));
@@ -621,6 +627,9 @@ extern flag FEphQueryAdd P((EPHQUERY *, int, int, int, char *));
 extern flag FEphFallbackNotice P((void));
 extern CONST char *SzEphNoSourceWhy P((void));
 extern void SetEphSubmitWhy P((CONST char *));
+extern void SetEphSubmitWarn P((CONST char *));
+extern flag FEphKeepSwissErr P((CONST char *));
+extern void EphNoticeCast P((CONST EPHQUERY *, flag));
 extern flag FEphChainConnecting P((void));
 extern int NSwissEphem P((void));
 extern int SwissSetEphemCast P((int));
@@ -638,7 +647,7 @@ extern flag FEphReadRaw P((CONST EPHQUERY *, int, real *));
 // legacy spellings toggle, which re-derives the chain after each one.
 extern CONST char *SzEphSourceDefault P((void));
 extern CONST char *SzEphSourceForKey P((CONST char *));
-extern flag FEphChainBeyondDialog P((void));
+extern flag FEphSourceBuilt P((CONST char *));
 extern void EphSrcTally P((int, long *, long *, long *));
 extern void EphSrcTallyReset P((void));
 extern void SzEphChainHead P((CONST char *, char *, int));
@@ -675,6 +684,7 @@ extern flag SwissComputeAsteroidSort P((real, ES *));
 extern void SwissGetObjName P((char *, int, int));
 extern flag FSwissPlanetData P((real, int, real *, real *, real *));
 extern real SwissRefract P((real));
+extern real RSwissStarDist P((CONST char *));
 extern void SwissGetFileData P((real *, real *));
 extern real SwissLatLmt P((real));
 extern real SwissJulDay P((int, int, int, real, int));
@@ -1383,6 +1393,8 @@ extern flag API DlgAbout    P((HWND, uint, WORD, LONG));
 extern int NProcessSwitchesQt P((int, PARSEIN *));
 /* Free what the Qt backend allocated through PAllocate(), at exit.      */
 extern void FinalizeQt P((void));
+extern flag FWarnLaterQt P((CONST char *));
+extern flag FWaitCursorQt P((flag));
 extern flag FGetUrlQt P((CONST char *, CONST char *));
 /* Settings this build stores for the -W switch family, so that      */
 /* FOutputSettings() can write back what NProcessSwitchesQt() read.  */

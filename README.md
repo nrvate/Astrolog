@@ -7,12 +7,14 @@ http://www.astrolog.org/ftp/ast80src.zip — the changes upstream made in
 
 Everything Astrolog does, and all of its chart calculation and drawing
 code, is Walter D. Pullen's work. See license.htm. Two libraries are
-vendored: the Swiss Ephemeris (its licence is part of license.htm) and,
+vendored: the Swiss Ephemeris (GNU AGPL 3; swisseph-license.txt) and,
 for writing animated GIFs, cgif (MIT; cgif-license.txt). A third is a
 git submodule, `prometheia/`: [Ephemeris
 Prometheia](https://github.com/nrvate/ephemeris-prometheia)
 (GPL-2.0-or-later), the ephemeris every chart is computed from by
-default -- clone with `--recursive`, or run `git submodule update --init`.
+default -- clone with `--recursive`, or run `git submodule update --init`,
+which is also what to run after a `git pull`. What it brings with it, and
+the terms of its data, are in third-party-licenses.txt.
 
 ## What this fork adds
 
@@ -45,7 +47,7 @@ Releases carry the binaries a user cannot easily build themselves:
 | `.dmg` | macOS 12 or later, Apple Silicon only — read the note below before downloading |
 
 **On Linux, build it.** There are no `.deb` or `.rpm` packages; building
-takes two commands and about twenty seconds. `tools/build-check.sh`
+takes two commands and about a minute. `tools/build-check.sh`
 verifies the package lists below by building the tree in a container of
 each of twelve distributions -- Ubuntu 22.04/24.04/26.04, Debian 12/13,
 Fedora 43/44, Rocky 9/10, Arch, openSUSE Tumbleweed and Alpine -- and
@@ -100,15 +102,24 @@ tree carries in `ephem/` and every installer ships:
   every numbered asteroid from 1 to 10000, and every body JPL lists with
   an aphelion beyond 7.5 AU whose orbit is good to a few arcminutes
   across those two centuries -- the named ones, the numbered and the
-  unnumbered. `ephem/astrolog-bodies-*.txt` list them, largest first.
+  unnumbered. `ephem/astrolog-bodies-*.txt` list them, largest first; the
+  last column is JPL's SPK-ID, the number to type for a body that has no
+  asteroid number.
 
 A date outside 1900-2100, or a body that catalog lacks, falls back to the
 **Swiss Ephemeris**, which stays as a selectable source and whose files
 sit beside them: the first **29 main-belt asteroids**, Ceres to
 Amphitrite, and **39 outer bodies**, Pholus out to Chiminigagua, 1800 to
 2400. `tools/cut-ephemeris.sh` cuts other years of DE441 for the
-Prometheia source, and `tools/bundle-bodies.py` rebuilds the catalog from
-JPL. A body outside both sets reads `0Ari00'00"` rather than failing,
+Prometheia source. `tools/bundle-bodies.py --catalog FULL.epm` cuts the
+13,808 bodies again from a full Prometheia catalog: `sbdb-YYYYMMDD.epm`,
+about 150 MB, from a "Small-body catalog"
+[release](https://github.com/nrvate/ephemeris-prometheia/releases) of that
+project. The orbits are that catalog's and are as new as it is; what the
+tool asks JPL for is only the list of bodies, their names and their sizes.
+After changing anything in `ephem/` on purpose, run
+`tools/ci-verify-ephem.sh --write`: the files are checked by digest.
+A body outside both sets reads `0Ari00'00"` rather than failing,
 which is the signature to know: no file had it, and the position is not
 zero.
 
@@ -147,8 +158,8 @@ plain `make` builds the stock X11 version and the Qt port together, and
 `make all` builds the five release builds -- the console, the Qt port,
 its test binary and the two Windows ones.
 
-`make install` again after a `git pull` updates the installed copy, and
-`make uninstall` (same `PREFIX`) removes what it wrote.
+To update, `git pull && git submodule update --init`, then `make install`
+again. `make uninstall` (same `PREFIX`) removes what it wrote.
 
 ## Status
 
@@ -220,10 +231,9 @@ neither of the others reaches, in 224 renders; `tools/influence-matrix.sh`
 covers the influence charts. Run any of them against an older build of the
 tree and diff.
 
-It defaults to `-i nrvate.as`, the maintainer's settings file, which
-reaches the full ephemeris at `/swe`. The bundled `ephem/` resolves the
-same 39 bodies, so the release run runs the suite with `-Yi1 ephem` and
-gets the same count.
+It runs the shipped settings over the shipped `ephem/`, as the release
+does. `./run-qt-tests.sh -i tools/test-settings.as -Yi1 ephem` runs it
+again under a much changed settings file, which `make check-full` does too.
 
 The Windows build has a small suite of its own, driving the real binary
 under Wine:

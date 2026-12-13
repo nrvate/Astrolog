@@ -2132,6 +2132,7 @@ typedef struct _ExtraStar {
   KI ki;              // Color to use for star.
   int nAst;           // Asteroid's own number, for the asteroid
                       // enumerations; 0 for stars and exoplanets.
+  real jdLo, jdHi;    // Dates its ephemeris file covers, else rInvalid.
 } ES;
 
 // The state classification (REFACTORING.md T1): US holds user intent --

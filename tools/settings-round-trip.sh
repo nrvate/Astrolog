@@ -7,7 +7,7 @@
 #
 #   make && tools/settings-round-trip.sh
 #
-# Leg 1: the maintainer's own settings reach a byte-identical fixed point.
+# Leg 1: a much changed settings file reaches a byte-identical fixed point.
 # Leg 2: every boolean flag flipped at once must survive a load/save --
 #        a flag whose save-twin regresses vanishes or reverts here. The
 #        flipped state must itself reach a fixed point, which is what
@@ -34,12 +34,13 @@
 set -e
 cd "$(dirname "$0")/.." || exit 1
 [ -x ./astrolog ] || { echo "build it first: make"; exit 1; }
-T=${TMPDIR:-/tmp}
+# A folder of its own: two checks at once, in two trees, shared the names.
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 AST="env -u DISPLAY ./astrolog"
 fail=0
 
-# ---- Leg 1: the maintainer's settings are a fixed point ----
-$AST -i nrvate.as _X -od "$T/rt-A.as" </dev/null >/dev/null 2>&1
+# ---- Leg 1: changed settings are a fixed point ----
+$AST -i tools/test-settings.as _X -od "$T/rt-A.as" </dev/null >/dev/null 2>&1
 $AST -i "$T/rt-A.as" _X -od "$T/rt-B.as" </dev/null >/dev/null 2>&1
 if cmp -s "$T/rt-A.as" "$T/rt-B.as"; then
   echo "leg 1 PASS: settings reach a fixed point after one round trip"
@@ -168,9 +169,5 @@ else
   fail=1
 fi
 
-rm -f "$T/rt-A.as" "$T/rt-B.as" "$T/rt-F.as" "$T/rt-G.as" "$T/rt-H.as" \
-  "$T/rt-S.as" "$T/rt-S2.as" "$T/rt-ftok.txt" "$T/rt-gtok.txt" \
-  "$T/rt-expect.txt" "$T/rt-C.as" "$T/rt-C2.as" "$T/rt-c1.txt" \
-  "$T/rt-c2.txt"
 [ $fail = 0 ] && echo "PASS: settings round trip, all four legs" \
   || { echo "FAIL: settings round trip"; exit 1; }

@@ -140,7 +140,7 @@ static flag FSubmitHorizons(EPHQUERY *pq)
   CI ci;
   real r1, r2, r3, r4, r5, r6;
   int i, id;
-  flag fSavTrue, fAny = fFalse;
+  flag fSavTrue, fAny = fFalse, fDown = fFalse;
 
   CiFromJulianEph(pq->rJD, &ci);
   // us.fTruePos is forced on for the fetch whenever the cast's center is
@@ -168,7 +168,11 @@ static flag FSubmitHorizons(EPHQUERY *pq)
       continue;
     }
     fAny = fTrue;
-    if (!GetJPLHorizonsAt(id, &ci, &r1, &r2, &r3, &r4, &r5, &r6, NULL)) {
+    // One timeout, or one Cancel, is for all of them: each further body
+    // was another 30 seconds and another box to cancel.
+    if (fDown || !GetJPLHorizonsAt(id, &ci, &r1, &r2, &r3, &r4, &r5, &r6,
+      NULL)) {
+      fDown |= fJPLNoAnswer;
       // A refusal and a network failure look identical from here: both
       // are "no three rows came back". The corpus says JPL's refusals
       // are per object and per target id -- Mars before 1600, Pluto

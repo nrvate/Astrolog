@@ -12464,6 +12464,106 @@ this is the note that explains the wall of dialogs.
     still needs a fuller one (`-bP prometheia.catalog`) to come from
     Prometheia; with the shipped one Swiss answers it, from its file.
 
+297. **What five reviews of the Prometheia integration found** (2026-12-12,
+    the maintainer: "any other holes?", then "verify all findings, fix what
+    is obviously needing to be fixed").
+
+    - **Planets ignored the zodiac offset** (`-s`, `-Ys`) from item 291 on,
+      while cusps and stars had it, so every ayanamsa Astrolog spells as an
+      offset from Fagan-Bradley was wrong. `FSubmitProm()` set the rows
+      without it. No check saw it: the ones with the shipped data set the
+      offsets to zero, and the live server group needs another project's
+      checkout. `prometheia-casts` now casts 14 whole charts, each with
+      different settings, and holds every column to Swiss.
+    - Also in positions: M31 seen from a node or Lilith, natural Lilith,
+      Pluto as 134340, mean nodes of small bodies.
+    - **An optional file that would not open took the engine with it.** It
+      costs what it holds now, and is said. A replaced file is reopened.
+    - **A fallback was silent.** `EphNoticeCast()` and `FEphNoticeWalk()`
+      (ephem.cpp) say it once per cause: the source selected could not be
+      used and another answered, or it runs without one of its files. A date
+      or body handed down the chain is normal and stays silent.
+    - **"2010 KZ39" was asteroid 2010**: the parsers took the digits a text
+      starts with. `FObjSelAsteroid()` looks names and designations up, and
+      refuses what it cannot find. A body without an `.se1` was "???", was
+      saved so, or kept the previous body's name. Star magnitude, the `-XE`
+      date range and `-Z` had the same cause: shared core asked Swiss about
+      a body Swiss had not answered.
+    - **Packages** lacked the licences of what Prometheia brings
+      (`third-party-licenses.txt`), `ephem/` was checked by count, and
+      Chiron was asked of the default chain, where Swiss answers for a dead
+      Prometheia. The settings round trip had been failing unseen.
+    - **Nothing depends on a file outside the repository**:
+      `tools/test-settings.as` replaces `nrvate.as` as the suite's second
+      configuration.
+    - The test build opens on no desktop unless `QT_QPA_PLATFORM` is named:
+      an agent's run put the whole suite on the maintainer's screen.
+
+298. **Ephemeris Settings, reviewed by driving it** (2026-12-12, the
+    maintainer: "is everything working?"). Sources, fields and saving were
+    right. Fixed:
+
+    - A saved server address that does not parse hid the fields needed to
+      correct it and disabled OK. The rows hide only for a source the build
+      lacks (`FEphSourceBuilt()`), and OK refuses the address.
+    - A changed address or token was ignored while connected, and waited out
+      the old one's retry, up to a minute, when not (`EphSrvSettingsQt()`).
+    - An empty Ephemeris Folder meant "the program's own" and did not find
+      the shipped files, in `ephem/` inside it. `SwissEnsurePath()` always
+      searches there, in both builds, so a `-Yi` naming an empty folder no
+      longer costs Chiron either.
+    - JPL with no file named looked only for `de431.eph`; the shipped DE441
+      cut is found now. A damaged file was reported as not found, and JPL
+      with no file said "In use".
+    - A dead network cost Horizons 30 seconds and a box for every body.
+    - Once a failure had been said, a different one after OK was not.
+    - The fallback chain is no longer put to the user, and OK without a new
+      pick leaves it alone. It cut "server,swiss" to "server".
+    - Browse offers the file types its row reads; pasted paths are trimmed.
+
+    Not changed: `-Yi0`, `-Yi2` to `-Yi9`, `-Yz0` and `-bU` have no control,
+    as on Windows. A path holding both quote characters still does not
+    survive a save. The server test cannot be cancelled in its ten seconds.
+
+299. **A second round of review** (2026-12-12, the maintainer: "lets kick
+    off another round"): the calculation path, the windows, a sweep of charts
+    against Swiss, and what ships. Two of its findings were from items 297
+    and 298. Fixed:
+
+    - **JPL outside its file's years** gave 0Ari00 for stars, the
+      barycentric Sun and the nodes: Swiss retries the planets with its own
+      files and nothing else. `FSwissJplMissed()` does the rest. A file that
+      is not a JPL one crashed the library; `FJplFileHead()` looks first.
+    - **A server address corrected in the dialog left the planets at
+      0Ari00.** `SrvPrefetchQt()` made its plan and then dropped the old
+      connection, which clears plans (item 298's change).
+    - **A message box could crash a drawing.** Graphic ephemerides cast while
+      they draw, a box runs the event loop, and a resize or the server coming
+      back then drew over the first drawing, or copied a chart with its time
+      zone folded in and moved it by the zone. Ephemeris messages wait for
+      the cast and drawing to end (`FWarnLaterQt()`), a redraw inside a
+      drawing is owed, and a server's recast waits too (`FCastBusyQt()`).
+    - A server not there at startup was silent, and otherwise said up to
+      three times in different words. The chain says it, once, with the
+      address and the reason. `http://host` was taken as a host "http".
+    - **Names.** The dialogs read "O'Connor" and "L'Aquila" as the points O
+      and L, and "Sedna" as the custom slot of that name, which has no
+      position when a slot names another. Every name shipped is asked now.
+      Seven star names mean different stars in the two catalogs; the
+      designation is sent instead.
+    - Andromeda's distance, and the brightness Astrolog scales by it. Lunar
+      nodes had latitude crossings from rounding noise.
+    - The licences of the Swiss Ephemeris (AGPL) and, in the Windows and
+      macOS packages, Qt were not shipped. README's update line left
+      `prometheia/` behind.
+
+    Not changed: barycentric apparent positions differ from Swiss by the
+    Sun's light bending, and JPL Horizons sides with Prometheia
+    (EPHEMERIS_ACCURACY_REGISTRY.md 4.6). A planets file cut short or
+    zeroed is reported and Swiss answers; one filled with garbage under a
+    good header can still hang or crash inside Prometheia, and that is
+    closed as not worth a guard (the packages check ephem/ by digest).
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.

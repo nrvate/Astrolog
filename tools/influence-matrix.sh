@@ -4,8 +4,8 @@
 # the way tools/switch-matrix.sh does for the parser. Proved D2 (the
 # RULERSYS table in intrpret.cpp; work log item 79).
 B=$1
-# The settings this runs under. It hardcoded "-i nrvate.as" until
-# 2026-09-02, which is the maintainer's own file and points -Yi1 at a NAS
+# The settings this runs under. It hardcoded one settings file until
+# 2026-09-02, the maintainer's own, which points -Yi1 at a NAS
 # mount that exists on exactly one machine -- so anywhere else, including
 # every CI runner, this harness silently computed against a different
 # ephemeris than the one it was written for. tools/graphics-matrix.sh
@@ -18,7 +18,7 @@ B=$1
 # configurations. Measured 2026-09-02: switching this changes real numbers.
 # Default "-Yi1 ephem", the same thing ci-differential.sh sets, so a run
 # by hand and a run in CI measure the SAME thing. It used to default to
-# "-i nrvate.as" -- one developer's personal settings file, pointing at a
+# one developer's personal settings file, pointing at a
 # machine-local /swe mount that no clone has.
 #
 # That default cost a real measurement. Asked whether adding ephemeris

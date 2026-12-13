@@ -88,4 +88,9 @@ for how in path name; do
   done
 done
 
+# And what was installed beside it: every data file, the licence texts, and
+# the ephemeris to the byte.
+"$(dirname "$0")/ci-verify-data.sh" "$dir/../share/astrolog" || {
+  echo "NOT INSTALLED: $dir/../share/astrolog is incomplete."; exit 1; }
+
 echo "installed ok: a real binary, run from / by path and by name, $chiron"

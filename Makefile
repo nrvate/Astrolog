@@ -264,7 +264,8 @@ DATADIR = $(DESTDIR)$(PREFIX)/share/astrolog
 CMDS = $(NAME) astrolog-qt
 DATA_FILES = astrolog.as atlas.as timezone.as sefstars.txt seorbel.txt \
   astexo.csv earth.bmp astrlog1.ico astrlog3.ico astrolog.htm changes.htm \
-  license.htm cgif-license.txt
+  astrolog.url astrlog2.url \
+  license.htm cgif-license.txt swisseph-license.txt third-party-licenses.txt
 DATA_DIRS = ephem font icons
 
 # The Qt build also gets a menu entry and an icon, in the two places the
@@ -287,10 +288,10 @@ ICONSIZES = 16 32 48
 # because the directory is removed recursively, and it is never anything
 # but .../share/astrolog by construction.
 install: $(NAME) qt
-	mkdir -p $(BINDIR)
+	mkdir -p "$(BINDIR)"
 	@for b in $(CMDS); do \
-	  cp $$b $(BINDIR)/$$b.new && chmod 755 $(BINDIR)/$$b.new && \
-	  mv -f $(BINDIR)/$$b.new $(BINDIR)/$$b && \
+	  cp $$b "$(BINDIR)/$$b.new" && chmod 755 "$(BINDIR)/$$b.new" && \
+	  mv -f "$(BINDIR)/$$b.new" "$(BINDIR)/$$b" && \
 	  echo "installed $(BINDIR)/$$b"; \
 	done
 	@case "$(DATADIR)" in */share/astrolog) ;; \
@@ -300,38 +301,38 @@ install: $(NAME) qt
 	cp $(DATA_FILES) "$(DATADIR)/"
 	cp -R $(DATA_DIRS) "$(DATADIR)/"
 	@echo "installed $(DATADIR): $(DATA_DIRS) and $(words $(DATA_FILES)) files"
-	mkdir -p $(APPDIR)
+	mkdir -p "$(APPDIR)"
 	@{ echo '[Desktop Entry]'; \
 	   echo 'Type=Application'; \
 	   echo 'Version=1.0'; \
 	   echo 'Name=Astrolog'; \
 	   echo 'GenericName=Astrology Chart Calculator'; \
 	   echo 'Comment=Cast and display astrological charts'; \
-	   echo 'Exec=$(PREFIX)/bin/astrolog-qt'; \
+	   echo 'Exec=$(if $(word 2,$(PREFIX)),"$(PREFIX)/bin/astrolog-qt",$(PREFIX)/bin/astrolog-qt)'; \
 	   echo 'Icon=astrolog'; \
 	   echo 'Terminal=false'; \
 	   echo 'Categories=Science;Astronomy;'; \
 	   echo 'Keywords=astrology;horoscope;chart;ephemeris;zodiac;'; \
 	   echo 'StartupNotify=true'; \
-	 } > $(APPDIR)/astrolog.desktop
+	 } > "$(APPDIR)/astrolog.desktop"
 	@echo "installed $(APPDIR)/astrolog.desktop"
 	@for s in $(ICONSIZES); do \
-	  mkdir -p $(ICONDIR)/$${s}x$${s}/apps && \
-	  cp icons/astrolog$$s.png $(ICONDIR)/$${s}x$${s}/apps/astrolog.png && \
+	  mkdir -p "$(ICONDIR)/$${s}x$${s}/apps" && \
+	  cp icons/astrolog$$s.png "$(ICONDIR)/$${s}x$${s}/apps/astrolog.png" && \
 	  echo "installed $(ICONDIR)/$${s}x$${s}/apps/astrolog.png"; \
 	done
 
 uninstall:
 	@for b in $(CMDS); do \
-	  $(RM) $(BINDIR)/$$b && echo "removed $(BINDIR)/$$b"; \
+	  $(RM) "$(BINDIR)/$$b" && echo "removed $(BINDIR)/$$b"; \
 	done
 	@case "$(DATADIR)" in */share/astrolog) ;; \
 	  *) echo "uninstall: refusing to remove $(DATADIR)"; exit 1;; esac
 	@rm -rf "$(DATADIR)" && echo "removed $(DATADIR)"
-	@$(RM) $(APPDIR)/astrolog.desktop && \
+	@$(RM) "$(APPDIR)/astrolog.desktop" && \
 	  echo "removed $(APPDIR)/astrolog.desktop"
 	@for s in $(ICONSIZES); do \
-	  $(RM) $(ICONDIR)/$${s}x$${s}/apps/astrolog.png && \
+	  $(RM) "$(ICONDIR)/$${s}x$${s}/apps/astrolog.png" && \
 	  echo "removed $(ICONDIR)/$${s}x$${s}/apps/astrolog.png"; \
 	done
 

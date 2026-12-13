@@ -249,7 +249,7 @@ void ChartInDaySearch(flag fProg)
     occurcount, maxinday = MAXINDAY, division, div, divSign,
     i, j, k, l, s1, s2;
   real divsiz, d1, d2, e1, e2, f1, f2, g;
-  flag fYear, fVoid, fPrint = fTrue;
+  flag fYear, fVoid, fPrint = fTrue, fLatNone;
   CP cpA, cpB;
 #if defined(WIN) || defined(QT)
   // PrintInDays() stores the chart of each event it prints into ciSave,
@@ -406,10 +406,17 @@ void ChartInDaySearch(flag fProg)
           occurcount++;
         }
 
+        // The lunar nodes lie on the ecliptic. What latitude they have there
+        // is rounding error, whose every change of sign read as an event.
+
+        fLatNone = (i == oNod || i == oSou) && RAbs(cpA.alt[i]) < 1.0e-6 &&
+          RAbs(cpB.alt[i]) < 1.0e-6;
+
         // Does the current planet reach maximum or minimum latitude?
 
-        if (!us.fIgnoreDiralt && (cpA.diralt[i] < 0.0) != (cpB.diralt[i] < 0.0)
-          && FAllow(i) && occurcount < maxinday) {
+        if (!us.fIgnoreDiralt && !fLatNone &&
+          (cpA.diralt[i] < 0.0) != (cpB.diralt[i] < 0.0) && FAllow(i) &&
+          occurcount < maxinday) {
           pid[occurcount].source = i;
           pid[occurcount].aspect = aAlt;
           pid[occurcount].dest = cpB.diralt[i] < 0.0;
@@ -446,7 +453,8 @@ void ChartInDaySearch(flag fProg)
 
         // Does the current planet cross zero latitude?
 
-        if (!us.fIgnoreAlt0 && ((cpA.alt[i] < 0.0 && cpB.alt[i] >= 0.0) ||
+        if (!us.fIgnoreAlt0 && !fLatNone &&
+          ((cpA.alt[i] < 0.0 && cpB.alt[i] >= 0.0) ||
           (cpA.alt[i] >= 0.0 && cpB.alt[i] < 0.0)) &&
           FAllow(i) && occurcount < maxinday) {
           pid[occurcount].source = i;

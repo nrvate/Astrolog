@@ -120,14 +120,34 @@ void DisplayCredits(void)
   PrintW(sz, kLtGrayA);
   PrintW(szAddressCore, kCyanA);
   PrintW(NULL, 0);
+#ifdef PROMETHEIA
+  // What computes a position in this build: Prometheia by default, and
+  // the Swiss Ephemeris, whose own credit follows, for the rest.
+  sprintf2(S(sz), "Positions are computed by 'Ephemeris Prometheia' %s by "
+    "default,", SzEphPromVersion());
+  PrintW(sz, kGreenA);
+  PrintW("licensed under the GNU GPL version 2 or later, from JPL DE441 data.",
+    kGreenA);
+  PrintW("https://github.com/nrvate/ephemeris-prometheia", kGreenA);
+  PrintW("House cusps, and the positions it does not have: ephemeris",
+    kGreenA);
+  PrintW("databases and calculation routines are from the library", kGreenA);
+#else
   PrintW(
     "Main ephemeris databases and calculation routines are from the library",
     kGreenA);
+#endif
   PrintW("'Swiss Ephemeris' by Astrodienst AG, subject to license for Swiss",
     kGreenA);
   PrintW(
     "Ephemeris Free Edition at http://www.astro.com/swisseph.",
     kGreenA);
+#ifdef QT
+  PrintW("Windows and dialogs use Qt: https://www.qt.io - Copyright (C) The Qt",
+    kDkCyanA);
+  PrintW("Company Ltd. and contributors, under the GNU LGPL version 3.",
+    kDkCyanA);
+#endif
   PrintW("Original planetary calculation formulas were converted from",
     kDkGreenA);
   PrintW(
@@ -232,7 +252,10 @@ void PrintS(CONST char *sz)
 
 void DisplaySwitches(void)
 {
-  char sz[cchSzDef];
+  char sz[cchSzMax];
+#ifdef EPHEM
+  int i;
+#endif
 
   sprintf2(S(sz), "%s (version %s) command switches:", szAppName, szVersionCore);
   PrintS(sz);
@@ -468,11 +491,23 @@ void DisplaySwitches(void)
   PrintS("\nSwitches which affect how a chart is computed:");
 #ifdef EPHEM
   PrintS(" _bE <src[,src..]>: Select ephemeris source(s) in fallback order,");
-  PrintS("  e.g. _bE swiss or _bE server,swiss,moshier; unavailable sources");
-  PrintS("  are skipped when a chart is cast, not when they are selected.");
+  sprintf2(S(sz), "  e.g. _bE %s (the default) or _bE server,swiss,moshier;",
+    SzEphSourceDefault());
+  PrintS(sz);
+  PrintS("  unavailable sources are skipped when a chart is cast, not when");
+  PrintS("  they are selected. The sources are:");
+  for (i = 0; i < CEphSrc(); i++) {
+    sprintf2(S(sz), "  %s: %s", PephsrcGet(i)->szKey, PephsrcGet(i)->szName);
+    PrintS(sz);
+  }
   PrintS(" _bP <source.param> <value>: Set one ephemeris source parameter,");
   PrintS("  e.g. _bP server.url wss://host or _bP jpl.file de431.eph; \"\"");
-  PrintS("  restores the parameter's own default.");
+  PrintS("  restores the parameter's own default. The parameters are:");
+  for (i = 0; i < cEphParam; i++) {
+    sprintf2(S(sz), "  %s.%s: %s", rgephparam[i].szSrc, rgephparam[i].ep.szKey,
+      rgephparam[i].ep.szLabel);
+    PrintS(sz);
+  }
 #endif
   PrintS(" _b0: Display locations and times to the nearest second.");
   PrintS(" _b1: Display locations/times to nearest millisecond instead.");
@@ -483,16 +518,16 @@ void DisplaySwitches(void)
   PrintS("  up a settings file that uses one; _bE is the one to type).");
 #ifdef SWISS
   PrintS(
-    " _bj: Use more accurate JPL ephemeris file instead of Swiss Ephemeris.");
+    " _bj: Use a JPL ephemeris file, read by the Swiss Ephemeris library.");
   PrintS(
-    " _bs: Use less accurate Moshier formulas instead of Swiss Ephemeris.");
+    " _bs: Use less accurate Moshier formulas instead of ephemeris files.");
 #endif
 #ifdef MATRIX
   PrintS(" _bm: Use inaccurate Matrix formulas when ephemeris unavailable.");
   PrintS(" _bU: Use inaccurate Matrix formulas for fixed stars only.");
 #endif
 #ifdef JPLWEB
-  PrintS(" _bJ: Use most accurate JPL Web query instead of Swiss Ephemeris.");
+  PrintS(" _bJ: Use JPL Horizons Web query instead of ephemeris files.");
 #endif
   PrintS(" _c <value>: Select a different system of house division.");
   PrintS("  0 = Placidus, 1 = Koch, 2 = Equal, 3 = Campanus, 4 = Meridian,");
@@ -1019,9 +1054,9 @@ void PrintObjects(void)
       PrintZodiac(es.lon);
       PrintCh(' ');
       PrintAltitude(es.lat);
-      if (gs.fPrintMap && es.nAst > 4) {
+      if (gs.fPrintMap && es.nAst > 4 && es.jdLo != rInvalid) {
         // Print date range covered by ephemeris files.
-        SwissGetFileData(&jt[0], &jt[1]);
+        jt[0] = es.jdLo; jt[1] = es.jdHi;
         for (j = 0; j <= 1; j++) {
           SwissRevJul(jt[j], fFalse, &mon, &day, &yea, &tim);
           sprintf2(S(sz), " %s%s %s%s", j <= 0 ? "(" : "",

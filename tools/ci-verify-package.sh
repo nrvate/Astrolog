@@ -27,38 +27,13 @@ set -eu
 dir=${1:?usage: ci-verify-package.sh <package directory>}
 [ -d "$dir" ] || { echo "NO PACKAGE: $dir is not a directory."; exit 1; }
 
-# Data files first: these are what makes the package runnable, and the
-# ones whose absence is silent. A missing ephemeris does not stop the
-# program -- it makes Chiron read 0Ari00 while the Sun looks perfect.
-required="ephem/sepl_18.se1 ephem/semo_18.se1 ephem/seas_18.se1
-          astrolog.as atlas.as timezone.as
-          sefstars.txt seorbel.txt astexo.csv earth.bmp
-          astrolog.htm changes.htm license.htm cgif-license.txt
-          astrlog3.ico"
 forbidden="nrvate.as astrolog.cpp qtdriver.cpp Makefile .git"
 
 bad=0
-for f in $required; do
-  [ -e "$dir/$f" ] || { echo "MISSING: $f"; bad=1; }
-done
-
-# And ALL of the ephemeris, not just the three named above. Those three
-# are the main planets; the other 29 files are the esoteric bodies, and
-# they are most of the payload. A package that lost them would satisfy
-# every line above, install, run, and print a correct Chiron -- seas_18
-# is in the named set -- while twenty bodies in the Object Selections
-# dialog quietly returned 0Ari00'00". Exact, not a floor.
-#
-# File by file, not by counting .se1 files, since ephem/ holds Ephemeris
-# Prometheia's data too (QT_GUI_PLAN.md item 291): the DE441 cut, its
-# asteroid kernel and the body catalog, which a .se1 count cannot see go.
-n_eph=0
-for f in ephem/*; do
-  n_eph=$((n_eph + 1))
-  [ -e "$dir/$f" ] || { echo "EPHEMERIS INCOMPLETE: $f is not staged"; bad=1; }
-done
-[ "$n_eph" -gt 0 ] || { echo "EPHEMERIS: this tree's ephem/ is empty"; bad=1; }
-[ -d "$dir/font" ] || { echo "MISSING: font/"; bad=1; }
+# The data files, the licences, and every ephemeris file to the byte. A
+# package that lost the esoteric bodies' files, or Ephemeris Prometheia's,
+# would install, run, and print a correct Chiron.
+"$(dirname "$0")/ci-verify-data.sh" "$dir" || bad=1
 # Exactly one executable, and it must be one we meant to ship.
 n=$(find "$dir" -maxdepth 1 -type f \( -name '*.exe' -o -perm -u+x \) | wc -l)
 [ "$n" -ge 1 ] || { echo "MISSING: no binary in the package root"; bad=1; }

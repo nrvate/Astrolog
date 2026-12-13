@@ -36,6 +36,7 @@
 // asks it once per object and the cast's bytes cannot move.
 
 #include "astrolog.h"
+#include <string.h>
 
 
 // The registry, in fallback quality order (section 4.2: swiss, jpl,
@@ -389,6 +390,18 @@ void EphSourceChanged()
 }
 
 
+// What the last walk left for EphNoticeCast() and Test. Which source
+// ahead of the one that answered could not be used at all, and why; what
+// one could do only in part; the code each object's first refusal carried; and the
+// Swiss library's own report, kept here rather than shown while a walk
+// that asks other sources too is under way (FEphKeepSwissErr()).
+static int isrcEphBad = ephSrcNone, isrcEphInstead = ephSrcNone,
+  isrcEphWarn = ephSrcNone;
+static char szEphBad[cchSzMax], szEphWarn[cchSzMax], szEphSwissErr[cchSzMax];
+static byte rgbEphErr1[objMax];
+static flag fEphKeepSwiss = fFalse;
+
+
 // The source parameters' shared index space (4.3), generated into
 // ephparam.h. This is the table's one definition, and since 2026-09-18
 // its ONLY one: -bP looks keys up here, the dialogs build their rows
@@ -516,7 +529,7 @@ void SzEphRowEmpty(int iep, flag fLong, char *sz, int cch)
   if (iep == iepRowPath)
     sprintf2(sz, cch, "%s", !fLong ? "empty: the program's own folder" :
       "Left empty, the program's own folder and the current folder are "
-      "searched, and any other folders the settings name (-Yi).");
+      "searched, and any other folders your settings name.");
 #ifdef SWISS
   else if (iep == epJplFile) {
     // The file it will be, found, or that it is not there -- not the
@@ -624,6 +637,22 @@ static void SzEphTestReason(CONST char *szCap, char *sz, int cch)
   }
   sprintf2(sz, cch, "%s", szCap);
 }
+
+#ifdef SWISS
+// The JPL file in use by name, and whether it is there. An empty setting
+// is the first default found.
+static flag FEphJplFile(char *szName, int cch)
+{
+  CONST char *pchF = SzSet(us.rgszEphParam[epJplFile]), *pch;
+  char szT[cchSzMax];
+
+  for (pch = pchF + CchSz(pchF); pch > pchF && pch[-1] != chDirSep &&
+    pch[-1] != '/'; pch--)
+    ;
+  sprintf2(szName, cch, "%s", FSzSet(pch) ? pch : SzJplFileDefault());
+  return FSwissFindFile(szName, S(szT));
+}
+#endif
 
 static CONST char *SzEphTestMoment()
 {
@@ -785,13 +814,16 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
   // back and the selection still does not work. Name what was looked for.
   if (fSubst) {
     if (FEqSz(szKey, "jpl")) {
-      CONST char *pchF = SzSet(us.rgszEphParam[epJplFile]), *pchB;
-      for (pchB = pchF + CchSz(pchF); pchB > pchF && pchB[-1] != chDirSep &&
-        pchB[-1] != '/'; pchB--)
-        ;
-      sprintf2(S(szT), "The JPL file %s is not in the folders searched, so "
+      char szFile[cchSzMax];
+      flag fThere = FEphJplFile(S(szFile));
+      // There, and it gave nothing: which of these it is, the library does
+      // not say.
+      sprintf2(S(szT), fThere ? "The JPL file %s was found but gave no "
+        "position: it is damaged, is not a JPL DE file, or does not cover "
+        "this date. The Sun and Moon came from the Swiss Ephemeris files "
+        "instead" : "The JPL file %s is not in the folders searched, so "
         "the Sun and Moon came from the Swiss Ephemeris files instead",
-        FSzSet(pchB) ? pchB : SzJplFileDefault());
+        szFile);
     } else
       sprintf2(S(szT), "%s", "No Swiss Ephemeris planet file is in the "
         "folders searched, so the Sun and Moon came from the Moshier "
@@ -806,7 +838,10 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
     // error); otherwise the source's own warning; otherwise why the walk
     // got nothing from it, without the walk's "key (...)" wrapping.
     nState = pes->State(S(szWhy));
-    if (nState != esReady && FSzSet(szWhy)) {
+    if (nState == esConnecting)
+      EphTestAdd(sz, cch, "The server has not answered, and the test stopped "
+        "waiting for it. Check the address, or try again later");
+    else if (nState != esReady && FSzSet(szWhy)) {
       // The server's state reads "Ephemeris Server <addr>: retry in Ns --
       // <error>"; the retry is the live connection's business, not this
       // test's, which drops it afterwards.
@@ -820,8 +855,8 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
       EphTestAdd(sz, cch, szCap);
     else if (FSzSet(SzEphNoSourceWhy())) {
       CONST char *pchW = SzEphNoSourceWhy();
-      i = CchSz(szKey);
-      if (FEqRgch(pchW, szKey, i, fFalse) && pchW[i] == ' ' &&
+      i = CchSz(pes->szName);
+      if (FEqRgch(pchW, pes->szName, i, fFalse) && pchW[i] == ' ' &&
         pchW[i+1] == '(')
         sprintf2(S(szT), "%.*s", CchSz(pchW) - i - 3, pchW + i + 2);
       else
@@ -845,7 +880,7 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
       if (eq.rgrow[i].nErr == ephErrUnknownBody && FEqSz(szKey, "prometheia")
         && !FSzSet(us.rgszEphParam[epPrometheiaCatalog]))
         sprintf2(S(szT), "%s: no data -- asteroids and centaurs come from "
-          "the Asteroid Catalog, and none is set", szObjDisp[rgobj[i]]);
+          "the Asteroid Catalog, and none is in use", szObjDisp[rgobj[i]]);
       else if (FSzSet(szCap)) {
         char szR[cchSzMax*2];
         SzEphTestReason(szCap, S(szR));
@@ -857,6 +892,10 @@ flag FEphTestSource(CONST char *szKey, char *sz, int cch)
       szCap[0] = chNull;   // One source warning is said once.
     }
   }
+
+  // What it answered without (SetEphSubmitWarn()).
+  if (fAny && FSzSet(szEphWarn))
+    EphTestAdd(sz, cch, szEphWarn);
 
 #ifdef SWISS
   if (FEqSz(szKey, "swiss") || FEqSz(szKey, "jpl") ||
@@ -910,20 +949,44 @@ void SzEphDialogStatus(CONST char *szKey, flag fTyped, int nTick, char *sz,
   }
   if (!pes->FAvailable(S(szState))) {
     EphTestAdd(sz, cch, szState);
-    EphTestAdd(sz, cch, "Pick another ephemeris");
+    if (!FEphSourceBuilt(szKey))
+      EphTestAdd(sz, cch, "Pick another ephemeris");
     return;
   }
   SzEphChainHead(us.szEphemSource, S(szHead));
+  if (FEqSz(szKey, "none") && FEqSz(szHead, szKey)) {
+    sprintf2(sz, cch, "%s", "In use.");
+    return;
+  }
   if (fTyped || !FEqSz(szHead, szKey)) {
     sprintf2(sz, cch, "%s", "Press Test to check that it works.");
     return;
   }
+#ifdef SWISS
+  // JPL with no file casts every chart from the Swiss files and says it is
+  // ready. Looked for once in two seconds, not at every tick: the folder
+  // can be on a network.
+  if (FEqSz(szKey, "jpl")) {
+    static char szFile[cchSzMax];
+    static flag fThere = fTrue;
+    if (nTick % 8 == 0 || *szFile == chNull)
+      fThere = FEphJplFile(S(szFile));
+    if (!fThere) {
+      sprintf2(sz, cch, "In use, and failing: the JPL file %s is not in the "
+        "folders searched, so charts come from the Swiss Ephemeris files.",
+        szFile);
+      return;
+    }
+  }
+#endif
   nState = pes->State(S(szState));
   if (nState == esConnecting)
     sprintf2(sz, cch, "In use. %s%.*s", szState, nTick % 3 + 1, "...");
   else {
     if (nState == esFailed)
-      sprintf2(sz, cch, "In use, and failing: %s", szState);
+      // A state that says "failed: ..." itself does not say it twice.
+      sprintf2(sz, cch, "In use, and failing: %s", szState +
+        (FEqRgch(szState, "failed: ", 8, fFalse) ? 8 : 0));
     else if (FEqRgch(szState, "ready: ", 7, fFalse))
       sprintf2(sz, cch, "In use: %s", szState + 7);
     else if (FEqSz(szState, "ready") || FEqRgch(szState, "ready (", 7,
@@ -1004,7 +1067,11 @@ flag FEphParamSet(int iep, CONST char *szVal)
   // A source that holds something open against a parameter compares what
   // it opened with what the parameter says, at the point it uses it.
   // That cannot be missed and cannot fire too hard.
-  (void)fMoved;
+  //
+  // The host's own latch is another matter: a failure said under the old
+  // value must not silence one under the new.
+  if (fMoved)
+    is.fNoEphFile = fFalse;
   return fTrue;
 }
 
@@ -1057,7 +1124,9 @@ void EphShadowFromChain(flag *pfFiles, int *pnSwiss, flag *pfMatrix)
 // idempotent, not a reset.
 
 // The chain the Ephemeris Settings dialog writes for the source picked in
-// it: the default chain when that source heads it, so picking Prometheia
+// it: the one in force when that source already heads it, since an OK that
+// changed nothing must not (it cut "server,swiss" to "server"); the default
+// chain when the source heads that, so picking Prometheia
 // keeps the Swiss Ephemeris behind it for the years and bodies it cannot
 // answer; the source alone otherwise. OK used to write the key alone, and
 // the default chain was reported as "more than one source" that OK would
@@ -1067,20 +1136,27 @@ CONST char *SzEphSourceForKey(CONST char *szKey)
 {
   char szHead[cchSzDef];
 
+  SzEphChainHead(us.szEphemSource, S(szHead));
+  if (FEqSz(szKey, szHead))
+    return us.szEphemSource;
   SzEphChainHead(SzEphSourceDefault(), S(szHead));
   return FEqSz(szKey, szHead) ? SzEphSourceDefault() : szKey;
 }
 
-// Does the current chain name more than one source in a way the dialog
-// cannot show -- anything but one source, or the default chain?
-flag FEphChainBeyondDialog()
+// Is this source one this build has, whatever its settings? A server with
+// an address that cannot be used is: it is the address that is wrong, and
+// the page has to stay open to correct it.
+flag FEphSourceBuilt(CONST char *szKey)
 {
-  int rgisrc[cEphSrcBuiltIn];
+  EPHSRCDEF *pes = PephsrcGet(IEphSrcFromKey(szKey));
+  char szT[cchSzMax];
 
-  return CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn) > 1 &&
-    !FEqSz(SzSet(us.szEphemSource), SzEphSourceDefault());
+  if (pes == NULL)
+    return fFalse;
+  if (FEqSz(szKey, "server"))
+    return PephtransGet() != NULL;
+  return pes->FAvailable(S(szT));
 }
-
 
 void EphSourceSet(CONST char *szChain)
 {
@@ -1208,6 +1284,19 @@ int CEphChainSrc(CONST char *szChain, int rgisrc[], int cisrcMax)
 }
 
 
+// Does the chain name this source?
+static flag FEphChainHas(CONST char *szKey)
+{
+  int rgisrc[cEphSrcBuiltIn], cisrc, i, isrc = IEphSrcFromKey(szKey);
+
+  cisrc = CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn);
+  for (i = 0; i < cisrc; i++)
+    if (isrc != ephSrcNone && rgisrc[i] == isrc)
+      return fTrue;
+  return fFalse;
+}
+
+
 // The Swiss Ephemeris bit the current Swiss-family work runs under:
 // 0 files, 1 Moshier, 2 JPL. Outside a borrow it is the chain's own
 // first Swiss-family source's; the delegated calls of a chain's SECOND
@@ -1269,6 +1358,8 @@ void SwissRestoreEphemCast(int n)
 }
 
 
+static flag FEphNoticeWalk(char *, int);
+
 // Submit a side-call query: one query per instant (the side calls take
 // their instants one at a time this phase), down the user's own chain
 // order. The side calls keep their one assumption from before the
@@ -1283,8 +1374,9 @@ void SwissRestoreEphemCast(int n)
 flag FEphSubmitSide(EPHQUERY *pq)
 {
   int rgisrc[cEphSrcBuiltIn + 1];
+  char szNotice[cchSzLine];
   int cisrc, isrc, isrcSwiss;
-  flag fSwiss = fFalse;
+  flag fSwiss = fFalse, fRet;
 
   cisrc = CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn);
   isrcSwiss = IEphSrcFromKey("swiss");
@@ -1295,7 +1387,12 @@ flag FEphSubmitSide(EPHQUERY *pq)
       fSwiss = fTrue;
   if (!fSwiss && cisrc <= cEphSrcBuiltIn)
     rgisrc[cisrc++] = isrcSwiss;
-  return FEphSubmitChain(pq, rgisrc, cisrc);
+  // The cast has usually said this already; a chart of a side call's
+  // objects alone has not.
+  fRet = FEphSubmitChain(pq, rgisrc, cisrc);
+  if (FEphNoticeWalk(S(szNotice)))
+    EphSay(szNotice);
+  return fRet;
 }
 
 
@@ -1366,6 +1463,40 @@ void SetEphSubmitWhy(CONST char *sz)
 }
 
 
+// What a source that DID open is running without, in its own words: an
+// asteroid catalog that was named and is not there, say. A source says it
+// from FSubmit(), on every submit while it holds, and may say more than one
+// thing; the user is told once per distinct text (FEphNoticeWalk()), and
+// Ephemeris Settings' Test adds it to its result. Keep the text constant
+// -- no date, no body -- or each cast is a new cause.
+static char szEphSubmitWarn[cchSzMax] = "";
+
+void SetEphSubmitWarn(CONST char *sz)
+{
+  int cch = CchSz(szEphSubmitWarn);
+
+  if (!FSzSet(sz) || strstr(szEphSubmitWarn, sz) != NULL)
+    return;
+  sprintf2(szEphSubmitWarn + cch, (int)sizeof(szEphSubmitWarn) - cch,
+    "%s%s", cch > 0 ? "; " : "", sz);
+}
+
+
+// FSwissPlanet()'s error text, offered here before it is shown. While a
+// walk with Prometheia in it runs, a body the Swiss files lack is not yet
+// a failure -- another source may answer -- and when none does, the host
+// says so once with every source's reason (EphWarnUnanswered()). Every
+// other call is answered fFalse, and FSwissPlanet() warns as it always has.
+flag FEphKeepSwissErr(CONST char *sz)
+{
+  if (!fEphKeepSwiss)
+    return fFalse;
+  if (!FSzSet(szEphSwissErr))
+    sprintf2(S(szEphSwissErr), "%s", sz);
+  return fTrue;
+}
+
+
 // Is some source in the chain still CONNECTING? A remote source answers
 // nothing while its socket is coming up, and the host must not say "no
 // source could answer" about a cast that is about to be answered: the Qt
@@ -1409,6 +1540,9 @@ flag FEphSubmitChain(EPHQUERY *pq, CONST int *rgisrcChain, int cisrc)
 
   fEphFallbackServed = fFalse;
   szEphNoSourceWhy[0] = chNull;
+  isrcEphBad = isrcEphInstead = isrcEphWarn = ephSrcNone;
+  szEphBad[0] = szEphWarn[0] = szEphSwissErr[0] = chNull;
+  ClearB((pbyte)rgbEphErr1, sizeof(rgbEphErr1));
   for (isrc = 0; isrc < cisrc; isrc++) {
     if (rgisrcChain[isrc] < 0 || rgisrcChain[isrc] >= cEphSrcBuiltIn)
       continue;
@@ -1424,28 +1558,51 @@ flag FEphSubmitChain(EPHQUERY *pq, CONST int *rgisrcChain, int cisrc)
         int cchAt = CchSz(szEphNoSourceWhy);
         sprintf2(szEphNoSourceWhy + cchAt,
           (int)sizeof(szEphNoSourceWhy) - cchAt, "%s%s (%s)",
-          cWhy > 0 ? "; " : "", pephsrc->szKey, szWhy);
+          cWhy > 0 ? "; " : "", pephsrc->szName, szWhy);
       }
       cWhy++;
+      if (isrcEphBad == ephSrcNone && !fAny) {
+        isrcEphBad = rgisrcChain[isrc];
+        sprintf2(S(szEphBad), "%s", szWhy);
+      }
       continue;
     }
     // A source returning false attempted nothing (a transport that is
     // down): every open object stays open. Returning true, it has filled
     // a row for every open object, success or per-object error.
-    szEphSubmitWhy[0] = chNull;
+    szEphSubmitWhy[0] = szEphSubmitWarn[0] = chNull;
     if (!pephsrc->FSubmit(pq)) {
       if (cWhy < 2) {
         int cchAt = CchSz(szEphNoSourceWhy);
         sprintf2(szEphNoSourceWhy + cchAt,
           (int)sizeof(szEphNoSourceWhy) - cchAt,
-          "%s%s (%s)", cWhy > 0 ? "; " : "", pephsrc->szKey,
+          "%s%s (%s)", cWhy > 0 ? "; " : "", pephsrc->szName,
           FSzSet(szEphSubmitWhy) ? szEphSubmitWhy : "attempted nothing");
       }
       cWhy++;
+      // Failed, as opposed to declined: a server that does not cover the
+      // date gives a reason too, and is ready.
+      if (isrcEphBad == ephSrcNone && !fAny && FSzSet(szEphSubmitWhy) &&
+        pephsrc->State(S(szWhy)) == esFailed) {
+        isrcEphBad = rgisrcChain[isrc];
+        sprintf2(S(szEphBad), "%s", szEphSubmitWhy);
+      }
       continue;
     }
-    for (i = 0; i < pq->cobj; i++)
-      if (pq->rgisrc[i] == ephSrcNone && pq->rgrow[i].nErr == ephErrNone) {
+    if (isrcEphWarn == ephSrcNone && FSzSet(szEphSubmitWarn)) {
+      isrcEphWarn = rgisrcChain[isrc];
+      sprintf2(S(szEphWarn), "%s", szEphSubmitWarn);
+    }
+    for (i = 0; i < pq->cobj; i++) {
+      if (pq->rgisrc[i] != ephSrcNone)
+        continue;
+      if (pq->rgrow[i].nErr != ephErrNone) {
+        if (rgbEphErr1[i] == ephErrNone)
+          rgbEphErr1[i] = (byte)pq->rgrow[i].nErr;
+      } else {
+        fAny = fTrue;
+        if (isrcEphInstead == ephSrcNone)
+          isrcEphInstead = rgisrcChain[isrc];
         pq->rgisrc[i] = rgisrcChain[isrc];
         pq->rgrow[i].szSrc = pephsrc->szKey;
         rgcEphSrcWon[rgisrcChain[isrc]]++;
@@ -1454,6 +1611,7 @@ flag FEphSubmitChain(EPHQUERY *pq, CONST int *rgisrcChain, int cisrc)
           rgcEphSrcFell[rgisrcChain[isrc]]++;
         }
       }
+    }
   }
   fEphFallbackServed = fFallback;
   for (i = 0; i < pq->cobj; i++)
@@ -1484,6 +1642,7 @@ flag FEphSubmitChain(EPHQUERY *pq, CONST int *rgisrcChain, int cisrc)
 flag FEphSubmit(EPHQUERY *pq)
 {
   int rgisrc[cEphSrcBuiltIn], cisrc, isrcGeo, i, j;
+  flag fRet;
 
   cisrc = CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn);
   if (FEphGeoUncorrected()) {
@@ -1495,7 +1654,231 @@ flag FEphSubmit(EPHQUERY *pq)
     if (cisrc == 0 && (rgisrc[0] = IEphSrcFromKey("jpl")) >= 0)
       cisrc = 1;
   }
-  return FEphSubmitChain(pq, rgisrc, cisrc);
+  fEphKeepSwiss = cisrc > 1 && FEphChainHas("prometheia");
+  fRet = FEphSubmitChain(pq, rgisrc, cisrc);
+  fEphKeepSwiss = fFalse;
+  return fRet;
+}
+
+
+// Everything the settings say about where positions come from, as one
+// number: the chain, the source parameters, the -Yi folders, and what the
+// custom object slots hold. The messages below are said once per cause
+// under one set of settings, and comparing this where a message is about
+// to be shown cannot miss a change the way a notification can.
+
+#ifdef PROMETHEIA
+static dword LwEphSettings()
+{
+  dword lw = 2166136261U;
+  CONST char *pch;
+  int i, c = 11 + cEphParam;
+
+  for (i = 0; i < c; i++) {
+    pch = i == 0 ? us.szEphemSource : (i < 11 ? us.rgszPath[i-1] :
+      us.rgszEphParam[i-11]);
+    for (pch = SzSet(pch); *pch; pch++)
+      lw = (lw ^ (byte)*pch) * 16777619U;
+    lw = (lw ^ 1) * 16777619U;
+  }
+#ifdef SWISS
+  for (i = 0; i < cCust; i++) {
+    lw = (lw ^ (dword)rgObjSwiss[i]) * 16777619U;
+    lw = (lw ^ (dword)rgTypSwiss[i]) * 16777619U;
+  }
+#endif
+  return lw;
+}
+#endif
+
+
+// Show a message about the ephemeris. These arise inside a cast, so the Qt
+// build keeps the text until the cast and the drawing around it are done: a
+// box runs the event loop, where a timer or a resize would cast or draw
+// again in the middle of this one. The first chart's are kept until there
+// is a window, and go to stderr as well.
+
+void EphSay(CONST char *sz)
+{
+  if (FWarningCaptured(sz))
+    return;
+#ifdef QT
+  if (FWarnLaterQt(sz))
+    return;
+#endif
+  PrintWarning(sz);
+}
+
+
+// After a walk: has a source ahead of the one that answered failed to
+// open? Then every position on the chart is another ephemeris's, and
+// nothing on the chart shows it. Said once per cause -- the reason and
+// the settings it arose under -- and again after the source has worked in
+// between. A body or a date a working source hands on is how the chain is
+// meant to run, and is not said. The same for what a source reports it is
+// running without (SetEphSubmitWarn()).
+
+static flag FEphNoticeWalk(char *szOut, int cch)
+{
+  *szOut = chNull;
+#ifdef PROMETHEIA
+  static char szBad[cchSzMax] = "";
+  static dword lwBad = 0, rglwWarn[8];
+  static int iWarn = 0;
+  CONST char *pch;
+  dword lw;
+  int i;
+
+  // Nor of a side call answered by a source the user did not choose: the
+  // stars come from sefstars.txt whatever the chain is, the planets do not.
+  if (isrcEphInstead == ephSrcNone ||
+    !FEphChainHas(PephsrcGet(isrcEphInstead)->szKey))
+    return fFalse;
+  if (isrcEphBad != ephSrcNone) {
+    lw = LwEphSettings();
+    if (lw != lwBad || !FEqSz(szBad, szEphBad)) {
+      lwBad = lw;
+      sprintf2(S(szBad), "%s", szEphBad);
+      sprintf2(szOut, cch, "%s could not be used: %s%s Positions are "
+        "coming from %s%s instead.", PephsrcGet(isrcEphBad)->szName,
+        szEphBad, szEphBad[Max(CchSz(szEphBad)-1, 0)] == '.' ? "" : ".",
+        FEqSz(PephsrcGet(isrcEphInstead)->szKey, "prometheia") ? "" : "the ",
+        PephsrcGet(isrcEphInstead)->szName);
+      return fTrue;
+    }
+    return fFalse;
+  }
+  szBad[0] = chNull;
+  if (isrcEphWarn != ephSrcNone) {
+    // The last few told are kept, not one: what a source lacks can come
+    // and go with the date, and an animation would alternate.
+    lw = LwEphSettings();
+    for (pch = szEphWarn; *pch; pch++)
+      lw = (lw ^ (byte)*pch) * 16777619U;
+    for (i = 0; i < 8; i++)
+      if (rglwWarn[i] == lw)
+        return fFalse;
+    rglwWarn[iWarn] = lw;
+    iWarn = (iWarn + 1) & 7;
+    sprintf2(szOut, cch, "%s: %s%s", PephsrcGet(isrcEphWarn)->szName,
+      szEphWarn, szEphWarn[Max(CchSz(szEphWarn)-1, 0)] == '.' ? "" : ".");
+    return fTrue;
+  }
+#endif
+  return fFalse;
+}
+
+
+// After a cast's walk: what to tell the user about it. A chain that
+// answered NOTHING is the one failure that looks like a success: every
+// body at 0Ari00'00", no error, and the houses right, because they come
+// from the time and place rather than from an ephemeris. Reported from
+// the other side of the wire by the Prometheia project, who cast a chart
+// through "-bE server" in a build with no transport and got a chart
+// rather than a refusal. One body at 0Ari00'00" is the same failure,
+// smaller. So the sources' own reasons are said, once per body and cause
+// under one set of settings -- an animation or an ephemeris listing runs
+// through here hundreds of times.
+//
+// Not while a source is still connecting: the Qt backend recasts on
+// WELCOME, and warning here would print an alarm and then draw the right
+// chart a moment later, which is worse than silence. And "every body" only
+// when the geocentric half (fGeoAny) answered nothing either: it was said
+// of a Horizons cast whose planets had all come back, because the rest
+// had not (found 2026-10-25).
+
+void EphNoticeCast(CONST EPHQUERY *pq, flag fGeoAny)
+{
+  char szWalk[cchSzLine], sz[cchSzLine*2], szWhy[cchSzLine];
+  flag fWalk, fNone = fFalse, fSay = fFalse;
+  int i;
+
+  if (pq->cobj <= 0)
+    return;
+  // Both messages are worked out before either is shown: a box runs an
+  // event loop, and a cast made from inside it would replace what the walk
+  // left.
+  fWalk = FEphNoticeWalk(S(szWalk));
+  if (!FEphChainConnecting()) {
+    for (i = 0; i < pq->cobj && pq->rgisrc[i] == ephSrcNone; i++)
+      ;
+    fNone = i >= pq->cobj && !fGeoAny;
+    sprintf2(S(szWhy), "%s", szEphNoSourceWhy);
+    // Asked, and it answered nothing: its own words for that.
+    if (fNone && !FSzSet(szWhy) && isrcEphWarn != ephSrcNone)
+      sprintf2(S(szWhy), "%s (%s)", PephsrcGet(isrcEphWarn)->szName,
+        szEphWarn);
+#ifdef PROMETHEIA
+    if (FEphChainHas("prometheia")) {
+      static dword lwTold = 0;
+      static word rgwTold[objMax];
+      dword lw = LwEphSettings();
+      char szList[cchSzMax], szSwiss[cchSzMax];
+      CONST char *szT;
+      int rgi[objMax], cOpen = 0, iFirst;
+
+      if (!is.fNoEphFile || lw != lwTold)
+        ClearB((pbyte)rgwTold, sizeof(rgwTold));
+      for (i = 0; i < pq->cobj; i++) {
+        int obj = pq->rgobj[i];
+        // Not the South Node: ComputeEphem() asks and no source has it, as
+        // it is set opposite the North Node afterwards.
+        if (pq->rgisrc[i] != ephSrcNone || !FBetween(obj, 0, objMax-1) ||
+          obj == oSou || (ignore[obj] && !fNone))
+          continue;
+        rgi[cOpen++] = i;
+        if ((rgwTold[obj] & (1 << Min(rgbEphErr1[i], 15))) == 0)
+          fSay = fTrue;
+      }
+      if (cOpen > 0) {
+        iFirst = rgi[0];
+        szT = SzEphPromObjWhy(pq->rgobj[iFirst]);
+        if (isrcEphBad != IEphSrcFromKey("prometheia"))
+          sprintf2(szWhy + CchSz(szWhy), (int)sizeof(szWhy) - CchSz(szWhy),
+            "%s%s (%s)", FSzSet(szWhy) ? "; " : "", ephsrcPrometheia.szName,
+            szT != NULL ? szT : SzEphErr(rgbEphErr1[iFirst]));
+        if (FSzSet(szEphSwissErr)) {
+          SzEphTestReason(szEphSwissErr, S(szSwiss));
+          sprintf2(szWhy + CchSz(szWhy), (int)sizeof(szWhy) - CchSz(szWhy),
+            "%s%s (%s)", FSzSet(szWhy) ? "; " : "", ephsrcSwiss.szName,
+            szSwiss);
+        }
+      }
+      if (fSay) {
+        for (i = 0; i < cOpen; i++)
+          rgwTold[pq->rgobj[rgi[i]]] |= 1 << Min(rgbEphErr1[rgi[i]], 15);
+        lwTold = lw;
+        if (!fNone) {
+          *szList = chNull;
+          for (i = 0; i < Min(cOpen, 4); i++)
+            sprintf2(szList + CchSz(szList), (int)sizeof(szList) -
+              CchSz(szList), "%s%s", i == 0 ? "" : (i == cOpen-1 ?
+              " and " : ", "), szObjDisp[pq->rgobj[rgi[i]]]);
+          if (cOpen > 4)
+            sprintf2(szList + CchSz(szList), (int)sizeof(szList) -
+              CchSz(szList), " and %d more", cOpen - 4);
+          sprintf2(S(sz), "No ephemeris source could compute %s: %s. %s "
+            "0Ari00'00\".", szList, szWhy, cOpen == 1 ? "It reads" :
+            "They read");
+        }
+      }
+    } else
+#endif
+      fSay = fNone && !is.fNoEphFile;
+    if (fSay && fNone)
+      sprintf2(S(sz), "No ephemeris source could answer this chart%s%s. "
+        "Every body reads 0Ari00'00\"."
+#ifdef QT
+        " Setting / Ephemeris Settings chooses the source and tests it."
+#endif
+        , FSzSet(szWhy) ? ": " : "", szWhy);
+  }
+  if (fSay)
+    is.fNoEphFile = fTrue;
+  if (fWalk)
+    EphSay(szWalk);
+  if (fSay)
+    EphSay(sz);
 }
 
 

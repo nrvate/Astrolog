@@ -29,7 +29,8 @@ the zip matches the tree, on Linux, afterwards.
 into a VM: the same tree plus astrolog-qt-test.exe, the -DQTTEST build.
 The shipped tree must NOT carry it, so without --test its presence fails.
 """
-import os, sys, glob
+import hashlib
+import os, sys
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 d = args[0] if args else "dist"
@@ -84,28 +85,43 @@ for n in (16, 32, 48):
 need("astrlog1.ico", "the fallback when the PNGs are missing")
 need("astrlog3.ico", "the planet every dialog shows (PixAstrologIconQt())")
 
-# The data every package ships. ci-verify-package.sh checks the same
-# list on Linux later; checking it here means a missing file is named on
-# the runner that forgot it, not two jobs downstream.
+# The data every package ships, and the licences. ci-verify-data.sh checks
+# the same list on Linux later; checking it here means a missing file is
+# named on the runner that forgot it, not two jobs downstream.
 for f in ("astrolog.as", "atlas.as", "timezone.as", "sefstars.txt",
           "seorbel.txt", "astexo.csv", "earth.bmp",
-          "astrolog.htm", "changes.htm", "license.htm", "cgif-license.txt"):
+          "astrolog.htm", "changes.htm", "astrolog.url", "astrlog2.url"):
     need(f, "data every package ships")
+for f in ("license.htm", "cgif-license.txt", "swisseph-license.txt",
+          "third-party-licenses.txt", "qt-licenses.txt"):
+    need(f, "a licence that has to come with the program")
 need(os.path.join("font"), "the chart fonts")
 need("SHA256SUMS", "the manifest tools/package-windows-qt.py writes")
 if os.path.exists(os.path.join(d, "nrvate.as")):
     bad.append("nrvate.as  -- the maintainer's personal settings, never shipped")
 
-# The ephemeris, exactly as many files as the tree ships. Chiron alone
-# cannot notice the 20 esoteric-body files going missing: seas_18.se1 was
-# always there.
-# File by file since ephem/ holds Ephemeris Prometheia's data too (the DE441
-# cut, its asteroid kernel, the body catalog), which a .se1 count cannot see.
-here = sorted(os.path.basename(f) for f in glob.glob(
-    os.path.join(os.path.dirname(__file__), "..", "ephem", "*")))
-for f in here:
-    if not os.path.exists(os.path.join(d, "ephem", f)):
+# The ephemeris, every file to the byte, from the committed list
+# (tools/ci-verify-ephem.sh). Chiron alone cannot notice a body's file going
+# missing, and with the Swiss files there a chart cannot notice Ephemeris
+# Prometheia's going missing or short.
+here = {}
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "ephem-digests.txt"), encoding="ascii") as fh:
+    for line in fh:
+        digest, name = line.split()
+        here[name] = digest
+for f in sorted(here):
+    path = os.path.join(d, "ephem", f)
+    if not os.path.exists(path):
         bad.append(f"ephem/{f}  -- the tree ships it and the package has not got it")
+        continue
+    with open(path, "rb") as fh:
+        if hashlib.sha256(fh.read()).hexdigest() != here[f]:
+            bad.append(f"ephem/{f}  -- not the committed file")
+# listdir, where glob's "*" would pass over a hidden file.
+for f in os.listdir(os.path.join(d, "ephem")) if os.path.isdir(os.path.join(d, "ephem")) else []:
+    if f not in here:
+        bad.append(f"ephem/{f}  -- not in tools/ephem-digests.txt")
 
 if bad:
     print(f"THE WINDOWS TREE IS INCOMPLETE ({d}):")

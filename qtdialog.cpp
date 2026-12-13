@@ -4925,18 +4925,31 @@ void ShowCommandLineDialogQt()
 
 // About, equivalent to Windows' DlgAbout.
 
-// The credits and license text Windows' dlgAbout carries, verbatim.
-// Astrolog's license requires these notices stay with the program, so
-// they cannot be trimmed to a version number.
+// The credits and license text Windows' dlgAbout carries, verbatim but for
+// what computes the positions, which here is Prometheia before the Swiss
+// Ephemeris (ShowAboutDialogQt() adds its version). Astrolog's
+// license requires these notices stay with the program, so they cannot be
+// trimmed to a version number.
 
 static CONST char *rgszAboutQt[] = {
   "By Walter D. Pullen (Astara@msn.com)",
   "Astrolog Website: http://www.astrolog.org/astrolog.htm",
   "Astrolog Website mirror: http://www.magitech.com/astrolog/astrolog.htm",
   "",
+#ifdef PROMETHEIA
+  "Positions are computed by 'Ephemeris Prometheia' by default, licensed",
+  "under the GNU GPL version 2 or later, from JPL DE441 data:",
+  "https://github.com/nrvate/ephemeris-prometheia",
+  "House cusps, and the positions it does not have: ephemeris",
+  "databases and calculation routines are from the library",
+#else
   "Main ephemeris databases and calculation routines are from the library",
+#endif
   "'Swiss Ephemeris' by Astrodienst AG, subject to license for Swiss",
   "Ephemeris Free Edition at http://www.astro.com/swisseph.",
+  "",
+  "Windows and dialogs use Qt: https://www.qt.io - Copyright (C) The Qt",
+  "Company Ltd. and contributors, under the GNU LGPL version 3.",
   "",
   "Original planetary calculation formulas were converted from",
   "routines by James Neely, as listed in 'Manual of Computer Programming",
@@ -4977,6 +4990,16 @@ void ShowAboutDialogQt()
   plabelVer->setFont(fontBold);
   playout->addWidget(plabelVer);
   playout->addWidget(new QLabel(QString("Released %1").arg(szDateCore)));
+#ifdef PROMETHEIA
+  {
+    QLabel *plabelProm = new QLabel(QString("Ephemeris Prometheia %1, built "
+      "into this program").arg(QString::fromLatin1(SzEphPromVersion())));
+    plabelProm->setObjectName("PrometheiaLibrary");
+    plabelProm->setTextFormat(Qt::PlainText);
+    plabelProm->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    playout->addWidget(plabelProm);
+  }
+#endif
 #ifdef SWISS
   // Which Swiss Ephemeris computed the charts, and from where, so a bug
   // report can say. The library names the file its code is in through
@@ -5022,9 +5045,18 @@ void ShowAboutDialogQt()
   }
 #endif
   playout->addSpacing(8);
+  // The credits scroll, for with a large menu font they are taller than the
+  // screen; PrepareDialogQt() gives them their whole size where it fits.
+  QScrollArea *psa = new QScrollArea();
+  QWidget *pwBody = new QWidget();
+  QVBoxLayout *playoutBody = new QVBoxLayout(pwBody);
+  playoutBody->setContentsMargins(0, 0, 0, 0);
+  psa->setFrameShape(QFrame::NoFrame);
+  psa->setWidget(pwBody);
+  psa->setWidgetResizable(true);
   for (i = 0; i < (int)(sizeof(rgszAboutQt)/sizeof(char *)); i++) {
     if (!*rgszAboutQt[i]) {
-      playout->addSpacing(6);
+      playoutBody->addSpacing(6);
       continue;
     }
     QLabel *plabel = new QLabel(rgszAboutQt[i]);
@@ -5032,8 +5064,9 @@ void ShowAboutDialogQt()
     plabel->setTextFormat(Qt::PlainText);
     plabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
     plabel->setOpenExternalLinks(true);
-    playout->addWidget(plabel);
+    playoutBody->addWidget(plabel);
   }
+  playout->addWidget(psa);
   playout->addSpacing(8);
   QDialogButtonBox *pbuttons = new QDialogButtonBox(QDialogButtonBox::Ok);
   // The id every resource dialog's OK carries as its object name (the
@@ -5595,6 +5628,7 @@ LAgain:
 #define cEphParamRowQt 5
 
 extern void EphSrvFinalizeQt();
+extern flag FEphSrvUrlQt(CONST QString &, QString *);
 
 
 // Ephemeris Settings, transcribed from dlgEphem.
@@ -5620,6 +5654,13 @@ static QPointer<QDialog> pdlgPromDebugQt;
 static void ShowPromDebugQt(QWidget *pwParent)
 {
   if (!pdlgPromDebugQt.isNull()) {
+    // Left open by an earlier visit to this dialog, it belongs to the main
+    // window, and this dialog blocks it there: it moves to this one.
+    if (pdlgPromDebugQt->parentWidget() != pwParent) {
+      QRect rc = pdlgPromDebugQt->geometry();
+      pdlgPromDebugQt->setParent(pwParent, Qt::Window);
+      pdlgPromDebugQt->setGeometry(rc);
+    }
     pdlgPromDebugQt->show();
     pdlgPromDebugQt->raise();
     pdlgPromDebugQt->activateWindow();
@@ -5802,12 +5843,14 @@ void ShowEphemDialogQt()
   auto ShowSource = [&]() {
     QByteArray baKey = strKey.toUtf8();
     EPHSRCDEF *pephsrc = PephsrcGet(IEphSrcFromKey(baKey.constData()));
-    char szEmpty[cchSzMax], szWhyT[cchSzMax];
+    char szEmpty[cchSzMax];
     int iR;
-    // A source this build cannot use shows no rows -- nothing typed into
+    // A source this build has not got shows no rows -- nothing typed into
     // them could make it work -- and cannot be OKed, or every chart would
-    // be cast through it and fail. The list keeps it, with its reason.
-    flag fAvail = pephsrc != NULL && pephsrc->FAvailable(S(szWhyT));
+    // be cast through it and fail. The list keeps it, with its reason. One
+    // whose own setting is wrong, a server's address, is not that: its
+    // rows are where to put it right.
+    flag fAvail = pephsrc != NULL && FEphSourceBuilt(baKey.constData());
 
     cRow = !fAvail ? 0 :
       CEphDialogRowsOf(baKey.constData(), rgiepRow, cEphParamRowQt);
@@ -5915,7 +5958,7 @@ void ShowEphemDialogQt()
       QObject::connect(rgpeRow[i], &QLineEdit::textChanged, &dlg,
         [&, iRow](CONST QString &str) {
         if (iRow < cRow)
-          rgstrVal[rgiepRow[iRow]] = str;
+          rgstrVal[rgiepRow[iRow]] = str.trimmed();
         // A Test result is about what WAS typed: take it down now.
         fHold = fFalse;
         RefreshStatus();
@@ -5943,9 +5986,15 @@ void ShowEphemDialogQt()
             strSel = fi.fileName();
         } else
           strStart = StrLastDirQt("Browse");
+        // Only what this row can read.
+        int iepB = iRow < cRow ? rgiepRow[iRow] : -1;
         QFileDialog dlgF(&dlg, fDir ? "Ephemeris Folder" : "Browse", strStart,
-          fDir ? QString() : QString("Ephemeris Files (*.se1 *.eph *.bsp "
-          "*.epm *.4[0-9][0-9]);;All Files (*)"));
+          fDir ? QString() : QString(
+          iepB == epPrometheiaCatalog ? "Asteroid Catalogs (*.epm)" :
+          iepB == epPrometheiaPerturbers ? "SPICE Kernels (*.bsp)" :
+          iepB == epJplFile ? "JPL Ephemeris Files (*.eph *.4[0-9][0-9])" :
+          "JPL Ephemeris Files (*.bsp *.eph *.4[0-9][0-9])") +
+          ";;All Files (*)");
         dlgF.setFileMode(fDir ? QFileDialog::Directory :
           QFileDialog::ExistingFile);
         if (fDir)
@@ -5966,14 +6015,6 @@ void ShowEphemDialogQt()
   }
   ShowSource();
 
-  // A setting that names more than one source -- a chain from a settings
-  // file -- is said once, since OK will keep only the one picked here.
-  if (plStatus != NULL && FEphChainBeyondDialog()) {
-    plStatus->setText(QString("Your settings name more than one source "
-      "(%1). OK keeps only the ephemeris selected here.")
-      .arg(QString::fromUtf8(SzSet(us.szEphemSource))));
-    fHold = fTrue;
-  }
   QTimer timStatus(&dlg);
   QObject::connect(&timStatus, &QTimer::timeout, &dlg, [&]() {
     nTick++;
@@ -6032,6 +6073,14 @@ void ShowEphemDialogQt()
       EphSourceSet(baChainSav.constData());
       is.fSwissPathSet = fFalse;
       EphSrvFinalizeQt();
+#ifdef PROMETHEIA
+      // And the engine, which is on the files just tested, or closed by
+      // their failure: the line under the rows reports its state as the
+      // settings in use's own, and named a file that was only tried out.
+      // Start reopens only if the files differ.
+      if (baKey == "prometheia")
+        ephsrcPrometheia.Start();
+#endif
       fTested = fTrue;
       plStatus->setText(QString::fromUtf8(szOut));
       (void)fOk;
@@ -6049,7 +6098,18 @@ void ShowEphemDialogQt()
 
   PrepareDialogQt(&dlg);
   FocusDialogQt(plist);
-  flag fAccepted = dlg.exec() == QDialog::Accepted;
+  flag fAccepted;
+  for (;;) {
+    QString strErr;
+    fAccepted = dlg.exec() == QDialog::Accepted;
+    // An address that is not one is not saved: every chart would fail on it.
+    if (!fAccepted || strKey != "server" ||
+      FEphSrvUrlQt(rgstrVal[epServerUrl], &strErr))
+      break;
+    QMessageBox::warning(gi.qwind, szAppName, strErr + ". Enter a host name, "
+      "with a port if it needs one, such as \"localhost:47190\", or a "
+      "\"ws://\" or \"wss://\" address.");
+  }
 #ifdef PROMETHEIA
   // A Debug window opened from here outlives the dialog: it moves to the
   // main window, where it is no longer blocked and keeps refreshing.
@@ -6088,6 +6148,8 @@ void ShowEphemDialogQt()
     QByteArray baKey = strKey.toUtf8();
     EphSourceSet(SzEphSourceForKey(baKey.constData()));
   }
+  // New settings: a failure said under the old ones is said again.
+  is.fNoEphFile = fFalse;
   RecastAndRedrawQt();
 }
 
@@ -6608,6 +6670,19 @@ static void ParseCustomDefQt(CONST QString &str, OBJDEF *pod)
 }
 
 
+// What to say about a definition that is not a body, in either dialog that
+// takes one. It names the text: the number it parsed to, -1, means nothing
+// to whoever typed "2010 KZ93".
+
+static QString StrBodyErrorQt(CONST QString &str)
+{
+  if (str.trimmed().isEmpty())
+    return "An object definition is empty.";
+  return QString("No body in the installed catalog is called \"%1\". Enter a name, a designation "
+    "such as \"2010 KZ39\", or an asteroid's number.").arg(str.trimmed());
+}
+
+
 // "Lookup Names" (dbCu_l in Windows' DlgCustom): fill in every display
 // name still left blank or "???" by resolving its definition string to
 // the canonical name. Names already filled in are left alone.
@@ -6695,7 +6770,8 @@ LAgain:
     if (!FValidCustom(od.nObj, od.nTyp)) {
       rgpeDef[j]->setFocus();
       rgpeDef[j]->selectAll();
-      ErrorEnsureQt(&dlg, od.nObj, "definition");
+      QMessageBox::warning(&dlg, szAppName,
+        StrBodyErrorQt(rgpeDef[j]->text()));
       goto LAgain;
     }
   }
@@ -6972,7 +7048,7 @@ void ShowObjectSelDialogQt()
       if (rgpcbDef[i2] == NULL)
         continue;
       QByteArray ba = BaStrQt(rgpcbDef[i2]->currentText());
-      CONST char *szBad = NULL;
+      QString strBad;
 
       // A slash means a midpoint, and the slot keeps whatever body it had:
       // -Fm moves a position, it does not change what the object is.
@@ -6983,15 +7059,15 @@ void ShowObjectSelDialogQt()
           ObjDefGet(uranLo + i2, &rgod[i2]);
           continue;
         }
-        szBad = "A midpoint needs two objects this chart has, written as "
+        strBad = "A midpoint needs two objects this chart has, written as "
           "\"Sun/Moo\" or \"7066/90482\".";
       } else if (!FObjSelParse(ba.constData(), &rgod[i2]) ||
         !FValidCustom(rgod[i2].nObj, rgod[i2].nTyp))
-        szBad = "One or more object definitions are invalid.";
-      if (szBad != NULL) {
+        strBad = StrBodyErrorQt(rgpcbDef[i2]->currentText());
+      if (!strBad.isEmpty()) {
         rgpcbDef[i2]->setFocus(Qt::OtherFocusReason);
         rgpcbDef[i2]->lineEdit()->selectAll();
-        QMessageBox::warning(&dlg, szAppName, szBad);
+        QMessageBox::warning(&dlg, szAppName, strBad);
         return fFalse;
       }
     }

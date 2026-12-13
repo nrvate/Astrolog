@@ -79,8 +79,8 @@ Work happens on branch **`qt`**.
   date outside the shipped files, a body the catalog lacks, a planetary
   moon). Its data ships in `ephem/` (below), and the plugin searches the
   program's own `ephem/` after the `-Yi` folders, whatever `-Yi` says --
-  `nrvate.as` names `/swe` three times, and under it the source found no
-  planets file at all until that search was added.
+  a settings file that names a Swiss collection in all three `-Yi` slots
+  left the source with no planets file at all until that search was added.
   **`EPHEMERIS_PROTOCOL_COLLABORATION.md`** is how
   that negotiation was actually run between two agent sessions: the shape of a
   round, the discipline that made objections productive (with the errors on
@@ -214,8 +214,15 @@ that already carry it -- which is the one case in this project where
 history is rewritten rather than added to.
 
 And **`/swe` is a machine-local ephemeris mount, not part of this repo** —
-887,000-odd files, kept on the NAS. `nrvate.as` points `-Yi1`/`-Yi2`/
-`-Yi3` at it.
+887,000-odd files, kept on the NAS. `-Yi1 /swe` reaches it.
+
+**Nothing personal is in the repository, and no tool may need a file that
+is not.** The maintainer's own settings file, `nrvate.as`, was in the tree
+until 2026-12-12 and most tools loaded it by default; it is kept outside
+now, and must not come back. What replaced it is `-Yi1 ephem` (the shipped
+settings over the shipped data) and `tools/test-settings.as`, the suite's
+second configuration: many settings changed, nobody's name, place or birth
+data. The package checks still refuse a package with an `nrvate.as` in it.
 
 **`ephem/` holds Ephemeris Prometheia's data too, since work log item
 291** -- 28 MB beside the Swiss files' 19: JPL's DE441 cut to 1900-2100
@@ -254,9 +261,8 @@ had asked for. `TestObjSelTableQt()` reads each entry's name back out of
 the ephemeris and requires a match, which is why the names are the
 ephemeris's spellings ("Sila-Nunam", not "Sila").
 
-`/swe` is still what `-i nrvate.as` reaches and still the larger set by
-several orders of magnitude; what changed is that a run without it is no
-longer quietly weaker. What a run without *any* ephemeris does is
+`/swe` is still the larger set by several orders of magnitude; what
+changed is that a run without it is no longer quietly weaker. What a run without *any* ephemeris does is
 unchanged and still the trap: the main planets keep computing, because
 Moshier covers them — the Sun measured 0.04 arcsec off, 24Gem07'46.399"
 against 46.440" — while **every esoteric body reads `0Ari00'00"`**. That
@@ -298,9 +304,10 @@ make qt6-test -j4                # Qt6; QT6_PKGCONFIG says where it is.
 QTTESTBIN=./astrolog-qt6-test ./run-qt-tests.sh  # the suite against Qt6:
                                  # the suite passes there too
 make check                       # what CI used to run on every push:
-                                 # generated tables, ten audits, the
-                                 # builds, the suite, the assertion
-                                 # scripts' self-test. About 1m30 on
+                                 # prometheia/ at its recorded commit,
+                                 # ephem/ by digest, generated tables,
+                                 # the audits, the builds, the suite.
+                                 # About 1m30 on
                                  # this machine, most of it the suite,
                                  # and tools/check.sh says what it leaves
                                  # out (the differential, the container
@@ -676,7 +683,8 @@ of by pushing. Since 2026-09-05 `tools/ci-selftest.sh` feeds each of them
 input it must refuse and, where cheap, input it must accept -- it prints
 its own count, which was 49 when this was written and grows, and the
 number that matters is "selftest clean" -- so the falsification is a
-check rather than a memory. It also runs the house-point grader's own
+check rather than a memory. It runs in `make check-full` and on a release
+runner (`CI` set), not in a plain `make check`: 20 seconds. It also runs the house-point grader's own
 selftest (`tools/ephsrv_houses.py --selftest`); the server gates whose
 selftests it ran went with the server on 2026-10-25 -- one of them,
 `ephsrv-soak.sh --selftest`, had been found run **by nothing**, which is
@@ -739,6 +747,23 @@ tools/ci-assert-distinct.sh out/qtg 24       # no two renders identical
 tools/ci-assert-installed.sh ~/.local/bin/astrolog   # run it from "/",
 tools/ci-assert-uninstalled.sh ~/.local              # then undo it
 tools/ci-assert-version.sh v8.00-qt.1        # a tag matches astrolog.h
+tools/ci-assert-submodule.sh                 # prometheia/ is at the commit
+                                             # this tree records; "git pull"
+                                             # leaves it behind, and it then
+                                             # compiles and says nothing
+tools/ci-verify-ephem.sh ephem               # every ephemeris file by digest,
+                                             # tools/ephem-digests.txt; after
+                                             # changing ephem/ on purpose,
+                                             # --write and commit the list
+tools/ci-verify-data.sh ~/.local/share/astrolog
+                                             # the data files and licences any
+                                             # install or package needs, one
+                                             # list for all of them
+python3 tools/ci-verify-computes.py ./astrolog ephem
+                                             # Chiron from the default chain
+                                             # AND from "-bE prometheia": on
+                                             # the chain alone the Swiss files
+                                             # answer for a dead Prometheia
 tools/ci-verify-package.sh out/package/astrolog-windows
 tools/ci-verify-zip.sh out/package/a.zip out/package/astrolog-windows
                                              # the ARCHIVE, not the tree
@@ -998,7 +1023,7 @@ else round trips or the group fails by name.
 # Ask the program a question directly -- the fast loop, ~0.2s. Rewrite
 # ProbeQt() in qttest.cpp, rebuild, run. See QT_TESTING.md.
 env -u DISPLAY QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= \
-  ASTROLOG_QT_PROBE=1 ./astrolog-qt-test -i nrvate.as
+  ASTROLOG_QT_PROBE=1 ./astrolog-qt-test -Yi1 ephem
 
 # Driving a real window is 60-240s a run and only worth it for menus,
 # focus, or the Windows build. Prefer the probe.
@@ -1196,23 +1221,24 @@ On a private Xvfb display, `import -window root` is fine.
 
 ## CI, and what it will not let you do
 
-**`make check` and `./run-qt-tests.sh` are DIFFERENT CONFIGURATIONS.**
-`make check` runs the suite under `-Yi1 ephem`; the command this file
-documents above runs it under `-i nrvate.as`, which is what the hard rule
-names. For most of this project's life only the first was gated, and the
-second was failing: a cast needs one request per window, the server holds
-four unread, and nrvate.as casts enough objects to need five where
-`-Yi1 ephem` needs three -- so a retryable BUSY treated as a dead window
+**The suite has TWO CONFIGURATIONS, and one alone is not enough.**
+`make check` and a bare `./run-qt-tests.sh` run it under `-Yi1 ephem`, the
+shipped settings. `make check-full` runs it a second time under
+`tools/test-settings.as`, over `/swe` where the machine has that and
+`ephem/` where it has not -- it never skips, and says which it used. For
+most of this project's life only the first was gated, and the second was
+failing: a cast needs one request per window, the server holds four
+unread, and the changed settings cast enough objects to need six where
+the shipped ones need four -- so a retryable BUSY treated as a dead window
 (fixed 2026-09-19) could not be reached by the gated configuration at
-all. `make check-full` now runs the suite under both, 149 s for the
-second; `make check` still runs only the first, because trebling the
+all. `make check` still runs only the first, because doubling the
 pre-commit command is how a check stops being run.
 
 **`make check` is the pre-commit command**, since nothing runs on a
 push any more: about a minute and a half on this machine (measured
 2026-09-07 at 1m32, and it grows with the suite -- it was 53 seconds when
 this line was written) for the generated tables, the audits, both
-builds, the suite and the assertion scripts' self-test. A dispatch of
+builds and the suite. A dispatch of
 `release.yml` with `publish` off is the other half -- it builds and
 tests on all three platforms without publishing, so the release workflow
 is not first exercised by the release that needs it.
@@ -1392,10 +1418,12 @@ runs in seconds on a laptop.
   functions and spliced them together, producing code that looked
   plausible and would not compile. If a match count is not exactly 1,
   stop.
-- **Always test with `-i nrvate.as`**, the maintainer's own settings.
-  It sets `-Yi1 "/swe"`, and `SwissEnsurePath()` caches the ephemeris
-  path on first use — so without it at startup every esoteric body
-  reads `???` and the run tells you nothing.
+- **Always test with an ephemeris named: `-Yi1 ephem`**, the shipped
+  data (`-Yi1 /swe` for the large set on this machine).
+  `SwissEnsurePath()` caches the ephemeris path on first use — so
+  without one at startup the Swiss source reads every esoteric body as
+  `???` and the run tells you nothing. Never with a personal settings
+  file: `tools/test-settings.as` is the changed-settings configuration.
 - The user's config at `/data/med/astrolog.as` is theirs. Don't edit it
   unless asked.
 - **The port follows the desktop's dark mode**, because Qt5 has no API

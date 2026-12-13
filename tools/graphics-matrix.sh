@@ -39,7 +39,7 @@ B=$1
 [ -x "$B" ] || { echo "usage: $0 <astrolog-binary> "; exit 2; }
 # Default "-Yi1 ephem", the same thing ci-differential.sh sets, so a run
 # by hand and a run in CI measure the SAME thing. It used to default to
-# "-i nrvate.as" -- one developer's personal settings file, pointing at a
+# one developer's personal settings file, pointing at a
 # machine-local /swe mount that no clone has.
 #
 # That default cost a real measurement. Asked whether adding ephemeris
@@ -217,7 +217,7 @@ echo "== $runs renders, $missing produced no file"
 if [ "$missing" -gt 0 ]; then
   echo "== NOT A VALID BASELINE: $missing of $runs renders produced no file."
   echo "== Check the config resolves the ephemeris (GRAPHICS_MATRIX_CFG"
-  echo "== defaults to -i nrvate.as) and that the binary path is short."
+  echo "== defaults to -Yi1 ephem) and that the binary path is short."
   exit 1
 fi
 exit 0

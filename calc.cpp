@@ -1229,33 +1229,10 @@ void ComputeEphem(real t)
         if (isrcGeo != ephSrcNone)
           fGeoAny = FEphSubmitChain(&eqGeo, &isrcGeo, 1);
       }
-      // A chain that answered NOTHING is the one failure that looks like a
-      // success: every body at 0Ari00'00", no error, and the houses right,
-      // because they come from the time and place rather than from an
-      // ephemeris. Reported from the other side of the wire by the
-      // Prometheia project, who cast a chart through "-bE server" in a
-      // build with no transport and got a chart rather than a refusal.
-      // The sources' own reasons are carried out, because "no ephemeris
-      // source could answer" without a why is nearly as unhelpful as
-      // silence.
-      // ... unless a source is still connecting, in which case the cast
-      // is about to be made again with an answer (the Qt backend recasts
-      // on WELCOME). Warning here would print an alarm and then draw the
-      // right chart a moment later, which is worse than silence.
-      // ... and only when the geocentric half answered nothing either:
-      // "every body" was said of a Horizons cast whose planets had all
-      // come back, because the rest had not (found 2026-10-25).
-      if (eq.cobj > 0 && !FEphSubmit(&eq) && !fGeoAny && !is.fNoEphFile &&
-        !FEphChainConnecting()) {
-        // A line: the reasons alone can be longer than cchSzMax.
-        char szNo[cchSzLine];
-        is.fNoEphFile = fTrue;
-        sprintf2(S(szNo), "No ephemeris source could answer this chart%s%s. "
-          "Every body reads 0Ari00'00\".",
-          FSzSet(SzEphNoSourceWhy()) ? ": " : "",
-          FSzSet(SzEphNoSourceWhy()) ? SzEphNoSourceWhy() : "");
-        PrintWarning(szNo);
-      }
+      // What went unanswered, or came from another source than the one
+      // selected because that one did not open, is said there.
+      FEphSubmit(&eq);
+      EphNoticeCast(&eq, fGeoAny);
     }
   }
 #endif
@@ -3056,11 +3033,40 @@ static flag FDirHasEphemQ(CONST char *szDir)
 }
 
 
-// The JPL file Swiss opens when none is named: SE_FNAME_DFT, which only
-// this file's headers define.
+// Whether a file starts as every JPL DE file does, with its title. Swiss
+// takes its sizes from the head of whatever file it is given, and one that
+// is not a DE file crashed it.
+static flag FJplFileHead(CONST char *szFile)
+{
+  char rgch[4] = "";
+  FILE *file = fopen(szFile, "rb");
+
+  if (file == NULL)
+    return fFalse;
+  if (fread(rgch, 1, 3, file) != 3)
+    rgch[0] = chNull;
+  fclose(file);
+  return FEqSz(rgch, "JPL");
+}
+
+
+// The JPL file Swiss opens when none is named: the library's own default,
+// which only this file's headers define, where it is found, else any JPL
+// file this program knows by name, widest first. The last one ships in
+// ephem/, so the JPL source works as installed. None found, it is the
+// library's, for a message to name.
 CONST char *SzJplFileDefault()
 {
-  return SE_FNAME_DFT;
+  static CONST char *rgsz[] = {SE_FNAME_DFT, "de441.eph", "de440.eph",
+    "linux_m13000p17000.441", "linux_p1550p2650.440",
+    "linux_p1900p2100.441"};
+  char szT[cchSzMax];
+  int i;
+
+  for (i = 0; i < (int)(sizeof(rgsz)/sizeof(*rgsz)); i++)
+    if (FSwissFindFile(rgsz[i], S(szT)) && FJplFileHead(szT))
+      return rgsz[i];
+  return rgsz[0];
 }
 
 
@@ -3150,7 +3156,7 @@ static void AddDirEphemQ(EDL *pedl, CONST char *szDir, flag fExplicit)
 // Join selected directories into the one string Swiss takes. fWhich picks
 // which entries go in: the ones that hold an ephemeris, or all of them.
 //
-// Returns the number that did not fit. Entries the USER named survive a
+// Returns the number of the user's that did not fit. Entries the USER named survive a
 // squeeze and guesses are dropped first, because a -Yi the user typed
 // disappearing from the path with no message is the exact failure this
 // whole routine exists to prevent -- and a guess that is dropped costs
@@ -3176,7 +3182,7 @@ static int CDirJoinEphemQ(CONST EDL *pedl, char *szPath, int cchPath,
         continue;
       cchT = CchSz(pedl->rgsz[i]) + (cch > 0);
       if (cch + cchT >= cchPath) {
-        cLost++;
+        cLost += pedl->rgfExplicit[i];
         continue;
       }
       rgfIn[i] = fTrue;
@@ -3301,16 +3307,35 @@ flag FSwissEphSubstituted(flag fReset)
 }
 
 
+// Whether a JPL file answered nothing, given what Swiss returned for a call
+// with these flags: a date outside the file's years fails for a star or a
+// barycentric position, and anything else comes back from Moshier. If so,
+// the flags ask the Swiss files instead, as Swiss itself does when there is
+// no JPL file at all.
+
+static flag FSwissJplMissed(int nRet, int32 *piflag)
+{
+  if (!(*piflag & SEFLG_JPLEPH) || (nRet >= 0 && !(nRet & SEFLG_MOSEPH)))
+    return fFalse;
+  *piflag = (*piflag & ~(int32)grfSwissEph) | SEFLG_SWIEPH;
+  fSwissEphSubstituted = fTrue;
+  return fTrue;
+}
+
+
 // Set up path for Swiss Ephemeris to search in for ephemeris files.
 
 // The -bP jpl.file value the path was last set up with.
 static char szJplFileSet[cchSzMax*2] = "";
+#ifdef QTTEST
+flag fNoShippedEphemTest = fFalse;  // the suite's "no files anywhere"
+#endif
 
 void SwissEnsurePath()
 {
   static EDL edl;
   char szPath[AS_MAXCH], szExe[cchSzMax], szData[cchSzMax], szT[cchSzMax],
-    szJplDir[cchSzMax];
+    szJplDir[cchSzMax], szShip[cchSzMax+8];
   CONST char *pchDir, *pchJpl;
   char *pch;
   int i, cLost, cFound;
@@ -3358,6 +3383,16 @@ void SwissEnsurePath()
       sprintf2(S(szT), "%s", pchDir);
     AddDirEphemQ(&edl, szT, fTrue);
   }
+
+  // The shipped files, whatever the settings name: without this, emptying
+  // the folder in Ephemeris Settings, whose field says that means the
+  // program's own, left the planets to the built in formulas and Chiron at
+  // 0Ari00. Prometheia's files are looked for there the same way.
+  sprintf2(S(szShip), "%sephem", szData);
+#ifdef QTTEST
+  if (!fNoShippedEphemTest)
+#endif
+  AddDirEphemQ(&edl, szShip, fFalse);
 
 #ifdef ENVIRON
   // The version specific system environment variable, then the general
@@ -3480,11 +3515,19 @@ void SwissEnsurePath()
   // held a file that was not there: a JPL file typed wrong once, then any
   // cast from the Swiss files, and the right file afterwards was never
   // opened -- JPL "did not work" until restart (found 2026-10-24).
-  if (NSwissEphem() == 2) {
-    swe_set_jpl_file(FSzSet(pch) ? pch : SE_FNAME_DFT);
-    sprintf2(S(szJplFileSet), "%s", pchJpl);
-  }
   is.fSwissPathSet = fTrue;
+  if (NSwissEphem() == 2) {
+    // The record first: finding the default asks for the path just set.
+    sprintf2(S(szJplFileSet), "%s", pchJpl);
+    if (!FSzSet(pch))
+      swe_set_jpl_file(SzJplFileDefault());
+    else if (FSwissFindFile(pch, S(szT)) && !FJplFileHead(szT)) {
+      // A name no file has, so that Swiss does not open it.
+      sprintf2(S(szT), "%s (not a JPL file)", pch);
+      swe_set_jpl_file(szT);
+    } else
+      swe_set_jpl_file(pch);
+  }
 
   // Delta-T is a function of WHICH ephemeris answers: the library takes
   // its tidal acceleration from the moon file's DE number, and
@@ -3744,16 +3787,17 @@ void ObjSelLookup(char *szName, int cchName, char *szDefNew, int cchDef,
 // row. A name is the user's when they typed it since the dialog opened, or
 // when it was already their own wording for a definition they have not
 // changed. Everything else is looked up: an empty name, an unknown one, a
-// name that is only the body's own, and a name left over from a body the
-// row no longer holds. "szName0" and "szDef0" are the row as it opened, or
-// as the button last left it.
+// name that is only the body's own or its number, and a name left over from
+// a body the row no longer holds. "szName0" and "szDef0" are the row as it
+// opened, or as the button last left it.
 
 flag FObjSelNameKept(CONST char *szName, CONST char *szName0,
   CONST char *szDef, CONST char *szDef0)
 {
   char szAuto[cchSzMax], szT[cchSzMax];
 
-  if (szName[0] == chNull || FEqSz(szName, szObjUnknown))
+  if (szName[0] == chNull || FEqSz(szName, szObjUnknown) ||
+    (FEqSz(szName, szName0) && FEqSz(szName, szDef0)))
     return fFalse;
   if (!FEqSz(szName, szName0))
     return fTrue;
@@ -3783,6 +3827,7 @@ void SzObjSelRowName(char *sz, int cchMax, CONST char *szName,
   real rForce0)
 {
   CONST char *pch;
+  OBJDEF od;
   flag fBlank, fMid = FForceMid(rForce);
   int j, k;
 
@@ -3804,8 +3849,15 @@ void SzObjSelRowName(char *sz, int cchMax, CONST char *szName,
     !FForceMid(rForce0))
     return;
   SzObjSelLabel(sz, cchMax, pod->nTyp, pod->nObj);
-  if (FEqSz(sz, szObjUnknown) && !fBlank)
-    sprintf2(sz, cchMax, "%s", szName);
+  // A body nothing here can name is called by its number. It kept the name
+  // it had, which is the PREVIOUS body's: a chart labelled Sedna with
+  // another body's position.
+  if (FEqSz(sz, szObjUnknown)) {
+    od = *pod;
+    od.nPnt = od.nFlg = 0;
+    if (FValidCustom(od.nObj, od.nTyp))
+      SzObjDefFormat(sz, cchMax, &od);
+  }
 }
 
 
@@ -4031,6 +4083,25 @@ flag FObjSelMidPair(CONST char *szIn, int *pn1, int *pn2)
 }
 
 
+// Is this text just a number, as NFromSz() reads one, with nothing after it
+// but spaces? Its "~" expressions and "#" hexadecimal count.
+
+static flag FNumSz(CONST char *sz)
+{
+  if (*sz == '~' || *sz == '#')
+    return fTrue;
+  if (*sz == '-' || *sz == '+')
+    sz++;
+  if (!FNumCh(*sz))
+    return fFalse;
+  while (FNumCh(*sz))
+    sz++;
+  while (*sz == ' ')
+    sz++;
+  return *sz == chNull;
+}
+
+
 int NObjSelMid(CONST char *szIn)
 {
   int i, n;
@@ -4041,15 +4112,15 @@ int NObjSelMid(CONST char *szIn)
     return -1;
 
   n = NParseSz(szIn, pmObject);
-  if (FItem(n))
+  // As in FObjDefParse(): "12 Victoria" is not object 12.
+  if (FItem(n) && (!FNumCh(*szIn) || n != NFromSz(szIn) || FNumSz(szIn)))
     return n;
 
   for (i = 0; i <= cObj; i++)
     if (szObjDisp[i] != NULL && FEqSz(szIn, szObjDisp[i]))
       return i;
 
-  n = NFromSz(szIn);
-  if (n > 0)
+  if (FObjSelAsteroid(szIn, &n) && n > 0)
     for (i = custLo; i <= custHi; i++)
       if (rgTypSwiss[i - custLo] == 1 && rgObjSwiss[i - custLo] == n)
         return i;
@@ -4082,9 +4153,89 @@ flag FObjSelFlagRun(CONST char *szRun)
 }
 
 
+// Is what follows a number the rest of a provisional designation, as the
+// " KZ39" of "2010 KZ39" is? Two letters and at most digits after them.
+
+static flag FObjSelProvisional(int n, CONST char *sz)
+{
+  if (!FBetween(n, 1800, 2199))
+    return fFalse;
+  while (*sz == ' ')
+    sz++;
+  if (!FCapCh(ChCap(sz[0])) || !FCapCh(ChCap(sz[1])))
+    return fFalse;
+  for (sz += 2; FNumCh(*sz); sz++)
+    ;
+  return *sz == chNull;
+}
+
+
+// Which asteroid a text means, as the number -Yeb and the settings use: the
+// MPC number, or the SPK-ID of a body without one. Accepts the number, the
+// number with the body's name beside it ("433 Eros", which Lookup Names
+// writes), or a name or designation by itself. False for a text that means
+// no body: "2010 KZ39" is not asteroid 2010, which is what reading the
+// digits a text starts with made it until 2026-12-12.
+//
+// Names are known to the Object Selections list, to this session, and to
+// Ephemeris Prometheia's catalogs where that is compiled in.
+
+flag FObjSelAsteroid(CONST char *szIn, int *pnObj)
+{
+  char sz[cchSzMax], szName[cchSzMax], *pch;
+  int i, n, nT = 0;
+
+  while (*szIn && *szIn <= ' ')
+    szIn++;
+  sprintf2(S(sz), "%s", szIn);
+  for (pch = sz + CchSz(sz); pch > sz && (uchar)pch[-1] <= ' '; pch--)
+    ;
+  *pch = chNull;
+  if (*sz == chNull)
+    return fFalse;
+  if (FNumSz(sz)) {
+    *pnObj = NFromSz(sz);
+    return fTrue;
+  }
+  for (i = 0; i < cObjSel; i++)
+    if (rgObjSel[i].nTyp == 1 && FEqSzI(sz, rgObjSel[i].szName)) {
+      *pnObj = rgObjSel[i].nObj;
+      return fTrue;
+    }
+  if (FObjSelRecall(sz, &i, &n) && i == 1) {
+    *pnObj = n;
+    return fTrue;
+  }
+  if (FEphPromBodyFind(sz, pnObj))
+    return fTrue;
+
+  // A number, and what stands beside it has to be that body's name.
+  for (pch = sz; FNumCh(*pch); pch++)
+    ;
+  if (pch == sz || *pch != ' ')
+    return fFalse;
+  while (*pch == ' ')
+    pch++;
+  n = NFromSz(sz);
+  SzObjSelLabel(S(szName), 1, n);
+  if (FEqSzI(pch, szName) || (FEphPromBodyFind(pch, &nT) && nT == n)) {
+    *pnObj = n;
+    return fTrue;
+  }
+  // Without Prometheia there are only the Swiss files to ask, and they name
+  // no body they have no file for: the number is taken at its word then.
+  if (!cEphSrcPrometheia && FEqSz(szName, szObjUnknown) &&
+    !FObjSelProvisional(n, pch)) {
+    *pnObj = n;
+    return fTrue;
+  }
+  return fFalse;
+}
+
+
 // Parse the definition half of a body field -- "h120", "Mar", "2 n",
-// "j2 nHS" -- into an OBJDEF. No name lookup: FObjSelParse() does that
-// first and calls here for the rest.
+// "j2 nHS" -- into an OBJDEF. A text that means no body comes back as one
+// FValidCustom() refuses, type 2 and object -1; false is only an empty one.
 //
 // This is Windows' own parse from DlgCustom, and this is the only copy.
 // There were three: here, ParseCustomDefQt() in qtdialog.cpp, and open
@@ -4095,8 +4246,10 @@ flag FObjSelFlagRun(CONST char *szRun)
 
 flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
 {
-  char sz[cchSzMax], *pch, *pchEnd, *pchT;
+  char sz[cchSzMax], szAll[cchSzMax], szName[cchSzDef], *pch, *pchEnd, *pchT;
   int j, k, nPnt = 0, nFlg = 0;
+  flag fFlag, f, fPunct;
+  int nWhole;
 
   while (*szIn && *szIn <= ' ')
     szIn++;
@@ -4105,6 +4258,20 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
   sprintf2(S(sz), "%s", szIn);
   for (pch = sz; *pch; pch++)
     ;
+  while ((uchar)pch[-1] <= ' ')
+    *--pch = chNull;
+  sprintf2(S(szAll), "%s", sz);
+  // A name with punctuation in it, or of more than one word, is looked up
+  // whole before the cut below: "O'Connor" is not the object "O".
+  for (pchT = sz; *pchT >= 'A' || FNumCh(*pchT) || *pchT == ' ' ||
+    (uchar)*pchT >= 0x80; pchT++)
+    ;
+  fPunct = *pchT != chNull;
+  nWhole = FNumCh(*sz) ? -1 : NParseSz(sz, pmObject);
+  if (nWhole < 0 && (fPunct || !FNumCh(*sz)) && FObjSelAsteroid(sz, &j)) {
+    pod->nTyp = 1; pod->nObj = j; pod->nPnt = pod->nFlg = 0;
+    return fTrue;
+  }
   pchEnd = pch;
   for (pch--; pch > sz && *pch >= 'A'; pch--)
     ;
@@ -4128,9 +4295,37 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
   if (k == 0 || k >= 3)
     pch++;
   j = (k == 2 ? NParseSz(pch, pmObject) : NFromSz(pch));
+  // NParseSz() reads digits it can match to no name as an object index, so
+  // "50foo" was object 50. No object's name starts with its own index.
+  if (k == 2 && FNumCh(*pch) && j == NFromSz(pch))
+    j = -1;
+  // Nor is what stands before a name's punctuation the name: "'Oumuamua".
+  if (k == 2 && fPunct)
+    j = nWhole;
   for (pch = pchEnd-1; pch > sz && *pch >= 'A'; pch--)
     ;
-  if (pch > sz && FObjSelFlagRun(pch+1))
+  fFlag = pch > sz && FObjSelFlagRun(pch+1);
+  // "1203 Nanna" is spelt in flag letters and is that asteroid's name.
+  if (k == 1 && fFlag) {
+    SzObjSelLabel(S(szName), 1, j);
+    fFlag = !FEqSz(pch+1, szName);
+  }
+  // Text that is none of Astrolog's own objects is an asteroid's number,
+  // its name, or both: the whole of it, or all but its point and flag
+  // letters. After a number other such letters are flags ("2010 SN").
+  if (k == 1 || (k == 2 && !FValidObj(j)) || (k == 5 && !FValidPart(j))) {
+    f = (k != 1 || !fFlag) && FObjSelAsteroid(szAll, &j);
+    if (f)
+      fFlag = fFalse;
+    else if (fFlag) {
+      szAll[(int)(pch+1 - sz)] = chNull;
+      f = FObjSelAsteroid(szAll, &j);
+    }
+    k = f ? 1 : 2;
+    if (!f)
+      j = -1;
+  }
+  if (fFlag)
     for (pch = pchEnd-1; pch > sz && *pch >= 'A'; pch--) {
       if (*pch == 'n') nPnt = 1;
       if (*pch == 's') nPnt = 2;
@@ -4143,6 +4338,12 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
       if (*pch == 'T') nFlg |= 16;
       if (*pch == 'V') nFlg |= 32;
     }
+  // "Sedna" is the body, not whatever the custom slot of that name holds: a
+  // slot that names another slot has no position.
+  if (k == 2 && FCust(j)) {
+    k = rgTypSwissDef[j - custLo];
+    j = rgObjSwissDef[j - custLo];
+  }
   pod->nTyp = k; pod->nObj = j; pod->nPnt = nPnt; pod->nFlg = nFlg;
   return fTrue;
 }
@@ -4150,9 +4351,10 @@ flag FObjDefParse(CONST char *szIn, OBJDEF *pod)
 
 // Parse a body field back. Accepts a name from rgObjSel[], any name the
 // ephemeris has already been asked about this session, or the definition
-// text Object Customization uses. Returns false only for an empty field;
-// the caller still has to check FValidCustom() on the result, as the
-// dialogs do.
+// text Object Customization uses, which is also where any other body's name
+// or designation is looked up. Returns false only for an empty field; the
+// caller still has to check FValidCustom() on the result, as the dialogs
+// do.
 
 flag FObjSelParse(CONST char *szIn, OBJDEF *pod)
 {
@@ -4589,12 +4791,14 @@ flag FSwissPlanet(int ind, real jd, int indCent,
     iflagCall = (iflagCall & ~(int32)SEFLG_SIDEREAL) | SEFLG_J2000 |
       SEFLG_NONUT;
   if (ss.nPnt == 0) {
-    if (ss.iobjCent < 0)
-      // Normal geocentric or heliocentric position.
-      nRet = swe_calc(jde, ss.iobj, iflagCall, xx, serr);
-    else
-      // Alternate position orbiting an unusual central object.
-      nRet = swe_calc_pctr(jde, ss.iobj, ss.iobjCent, iflagCall, xx, serr);
+    do {
+      if (ss.iobjCent < 0)
+        // Normal geocentric or heliocentric position.
+        nRet = swe_calc(jde, ss.iobj, iflagCall, xx, serr);
+      else
+        // Alternate position orbiting an unusual central object.
+        nRet = swe_calc_pctr(jde, ss.iobj, ss.iobjCent, iflagCall, xx, serr);
+    } while (FSwissJplMissed(nRet, &iflagCall));
     if (nRet >= 0 && (nRet & grfSwissEph) != (iflagCall & grfSwissEph))
       fSwissEphSubstituted = fTrue;
     // A body's rates are differenced from the positions we report, like a
@@ -4623,8 +4827,10 @@ flag FSwissPlanet(int ind, real jd, int indCent,
     if (fRotNode)
       iflagNode = (iflagCall & ~(int32)(SEFLG_J2000 | SEFLG_ICRS)) |
         SEFLG_NONUT;
-    nRet = swe_nod_aps(jde, ss.iobj, iflagNode, ss.nNodMethod,
-      xnasc, xndsc, xperi, xaphe, serr);
+    do
+      nRet = swe_nod_aps(jde, ss.iobj, iflagNode, ss.nNodMethod,
+        xnasc, xndsc, xperi, xaphe, serr);
+    while (FSwissJplMissed(nRet, &iflagNode));
     switch (ss.nPnt) {
     case 1:  px = xnasc; break;  // North node
     case 2:  px = xndsc; break;  // South node
@@ -4655,7 +4861,7 @@ flag FSwissPlanet(int ind, real jd, int indCent,
 
   // Clean up and return position.
   if (nRet < 0) {
-    if (!is.fNoEphFile) {
+    if (!FEphKeepSwissErr(serr) && !is.fNoEphFile) {
       is.fNoEphFile = fTrue;
 #ifdef WIN
       sprintf2(S(szErr),
@@ -4663,7 +4869,7 @@ flag FSwissPlanet(int ind, real jd, int indCent,
 #else
       sprintf2(S(szErr), "%s", serr);
 #endif
-      PrintWarning(szErr);
+      EphSay(szErr);
     }
     return fFalse;
   }
@@ -4840,15 +5046,66 @@ CONST char *szStarNameSwiss[cStar+1] = {"",
 // name. The same translation SwissComputeStars() has always done, split
 // out so the query build and the brightness pass share it.
 
+// A name that sefstars.txt and Ephemeris Prometheia give to two different
+// stars ("Marfak" is mu Cas to one, alpha Per to the other) goes out as the
+// file's designation, ",muCas", which means one star to every source.
+
 static void FSwissStarName(int istar, char *sz)
 {
+  char szT[cchSzMax], serr[AS_MAXCH], *pch;
+  double xx[6];
+  real rRA = 0.0, rDec = 0.0;
+
   if (!FSzSet(szStarCustom[istar])) {
     if (*szStarNameSwiss[istar])
       sprintf2(sz, cchSzDef, "%s", szStarNameSwiss[istar]);
     else
       sprintf2(sz, cchSzDef, "%s", szObjName[oNorm+istar]);
-  } else
+  } else {
     sprintf2(sz, cchSzDef, "%s", szStarCustom[istar]);
+    sprintf2(S(szT), "%s", sz);
+    if (FEphPromStarPlace(sz, &rRA, &rDec) && swe_fixstar2(szT, rJD2000,
+      SEFLG_SWIEPH | SEFLG_EQUATORIAL | SEFLG_J2000 | SEFLG_NONUT |
+      SEFLG_TRUEPOS | SEFLG_BARYCTR, xx, serr) >= 0 &&
+      (pch = strchr(szT, ',')) != NULL &&
+      SphDistance(rRA, rDec, xx[0], xx[1]) > 0.25)
+      sprintf2(sz, cchSzDef, "%s", pch);
+  }
+}
+
+
+// A star's distance in AU by sefstars.txt, for a source that has none for
+// it, or the billion AU Swiss gives a star without a parallax.
+
+real RSwissStarDist(CONST char *sz)
+{
+  char szT[cchSzMax], serr[AS_MAXCH];
+  double xx[6];
+
+  SwissEnsurePath();
+  sprintf2(S(szT), "%s", sz);
+  if (swe_fixstar2(szT, rJD2000, SEFLG_SWIEPH | SEFLG_HELCTR, xx, serr) < 0)
+    return 1.0e9;
+  return xx[2];
+}
+
+
+// The distance a star's magnitude is for, when Ephemeris Prometheia placed
+// it: its own. A brightness scaled between two catalogs' distances is wrong
+// by however much they differ, 15 magnitudes for omega Phe.
+
+static void StarDistDefOf(CONST EPHQUERY *pq, int obj, CONST char *sz,
+  real *prDist)
+{
+  real r = 0.0;
+  int i;
+
+  for (i = 0; i < pq->cobj && pq->rgobj[i] != obj; i++)
+    ;
+  if (i < pq->cobj && pq->rgisrc[i] != ephSrcNone &&
+    pq->rgisrc[i] == IEphSrcFromKey("prometheia") &&
+    FEphPromStarData(sz, NULL, 0, NULL, &r) && r > 0.0)
+    *prDist = r;
 }
 
 
@@ -4911,7 +5168,8 @@ static int FStarRatePointLocal(void *pv, double dj, double *xx)
 flag FSwissStar(char *sz, real jd, real *rg)
 {
   char serr[AS_MAXCH];
-  int iflag;
+  int32 iflag;
+  int nRet;
   SWISSSPEC ss;
 
   SwissEnsurePath();
@@ -4948,7 +5206,10 @@ flag FSwissStar(char *sz, real jd, real *rg)
   // place, and the callers read it back -- that rewrite IS the display
   // name of a star enumerated by number -- so the caller's own buffer
   // is handed on, not a copy.
-  if (swe_fixstar2(sz, jd, iflag, rg, serr) < 0)
+  do
+    nRet = swe_fixstar2(sz, jd, iflag, rg, serr);
+  while (FSwissJplMissed(nRet, &iflag));
+  if (nRet < 0)
     return fFalse;
   // Registry 2.4: the four stars whose photocentre swings around an
   // unseen companion, which a catalogue's linear proper motion cannot
@@ -4985,6 +5246,7 @@ void SwissComputeStars(real jd, flag fInitBright)
   char sz[cchSzDef], serr[AS_MAXCH], rgszName[cStar + 1][cchSzDef];
   int i, iflag;
   double xx[6], mag;
+  real rDist;
   EPHQUERY eqs;
 
   SwissEnsurePath();
@@ -5036,16 +5298,25 @@ void SwissComputeStars(real jd, flag fInitBright)
         ret[oNorm+i] /= rDegMax/25765.0/rDayInYear;
       SphToRec(xx[2], planet[oNorm+i], planetalt[oNorm+i],
         &space[oNorm+i].x, &space[oNorm+i].y, &space[oNorm+i].z);
-      if (us.fStarMagDist && rStarBrightDef[i] != rStarNot)
-        rStarBright[i] = RStarBright(rStarBrightDef[i], rStarBrightDistDef[i],
+      rDist = rStarBrightDistDef[i];
+      if (us.fStarMagDist)
+        StarDistDefOf(&eqs, oNorm + i, sz, &rDist);
+      if (us.fStarMagDist && rStarBrightDef[i] != rStarNot && rDist > 0.0)
+        rStarBright[i] = RStarBright(rStarBrightDef[i], rDist,
           us.fStarMagAbs ? 10.0 * rPCToAU : xx[2]);
       else
         rStarBright[i] = rStarBrightDef[i];
       if (rgobjset[starLo].kolor >= cColor2)
         kObjA[oNorm+i] = KStarA(rStarBright[i]);
     } else {
+      // A star only Ephemeris Prometheia knows gets its brightness there.
+      // One nothing knows has none, rather than that of magnitude zero.
       rStarBrightDistDef[i] = xx[2];
-      swe_fixstar2_mag(sz, &mag, serr);
+      if (swe_fixstar2_mag(sz, &mag, serr) < 0 &&
+        !FEphPromStarData(sz, NULL, 0, &mag, &rStarBrightDistDef[i])) {
+        mag = rStarNot;
+        rStarBrightDistDef[i] = 0.0;
+      }
       rStarBrightDef[i] = rStarBright[i] = mag;
     }
   }
@@ -5096,6 +5367,7 @@ flag SwissComputeStar(real jd, ES *pes)
   FEphSubmitSide(&eqs);
   if (!FEphReadRaw(&eqs, istar, xx))
     return fFalse;
+  StarDistDefOf(&eqs, istar, pes->sz, &dist1);
   pes->lon = Mod(xx[0] + (us.fSidereal ? us.rZodiacOffset : 0.0) +
     us.rZodiacOffsetAll);
   pes->lat = xx[1];
@@ -5320,16 +5592,18 @@ flag SwissComputeStarSort(real jd, ES *pes)
 }
 
 
-// Given a star definition string for a star from sefstars.txt, change that
-// buffer to contain that star's human readable name instead.
+// Given a star definition string for a star from sefstars.txt, or one that
+// Ephemeris Prometheia's own catalog answers to, change that buffer (of
+// cchSzMax) to contain that star's human readable name instead.
 
 flag SwissTestStar(char *sz)
 {
   char serr[AS_MAXCH], *pch;
   double xx[6];
 
+  SwissEnsurePath();
   if (swe_fixstar2(sz, rJD2000, SEFLG_SPEED, xx, serr) < 0)
-    return fFalse;
+    return FEphPromStarData(sz, sz, cchSzMax, NULL, NULL);
   for (pch = sz; *pch && *pch != ','; pch++)
     ;
   if (*pch == ',') {
@@ -5436,6 +5710,15 @@ flag SwissComputeAsteroid(real jd, ES *pes, flag fBack)
   // moment either happens.
   pes->nAst = iast;
 
+  // The dates its ephemeris file covers, for -XE with =XPv. Read now, while
+  // the file open is this asteroid's, and only when a Swiss source answered:
+  // another source opens no file, so what Swiss has open then is some other
+  // body's, or nothing.
+  pes->jdLo = pes->jdHi = rInvalid;
+  if (FEqSz(eqa.rgrow[0].szSrc, "swiss") ||
+    FEqSz(eqa.rgrow[0].szSrc, "moshier") || FEqSz(eqa.rgrow[0].szSrc, "jpl"))
+    SwissGetFileData(&pes->jdLo, &pes->jdHi);
+
   // Determine asteroid display name.
   pch = pes->sz;
   *pch = chNull;
@@ -5448,7 +5731,7 @@ flag SwissComputeAsteroid(real jd, ES *pes, flag fBack)
     *pch = chNull;
   }
   if (gs.nAstLabel & 2) {
-    swe_get_planet_name(iast + SE_AST_OFFSET, pch);
+    SwissGetObjName(SO(pch, pes->sz), iast);
     // This check only needed for old style ephemeris files.
     if (*pch == '?' && pch[1] == ' ')
       while ((*pch = pch[2]))
@@ -5526,7 +5809,12 @@ flag SwissComputeAsteroidSort(real jd, ES *pes)
 #endif
 
 
-// Wrapper around Swiss Ephemeris planet name lookup routine.
+// The name of an asteroid (iobj above zero) or of a fictitious body (its
+// negative). An asteroid's comes from Ephemeris Prometheia's catalogs where
+// those have the body, since a body needs no .se1 file there to have one;
+// otherwise, and for every fictitious body, from the Swiss Ephemeris.
+//
+// A wrapper around Swiss Ephemeris' planet name lookup routine.
 // swe_get_planet_name() takes no size and may fill AS_MAXCH (256) bytes --
 // an asteroid name read as a whole line of seasnam.txt, or a fictitious
 // body's name from seorbel.txt, either user-editable -- so the answer is
@@ -5539,6 +5827,11 @@ void SwissGetObjName(char *sz, int cchMax, int iobj)
 {
   char szSwiss[AS_MAXCH], *pch;
 
+  if (FEphPromBodyName(iobj, sz, cchMax))
+    return;
+  // -Ye names the body it sets, and a settings file can have one before
+  // anything is computed: with no path set yet no file was found.
+  SwissEnsurePath();
   if (iobj < 0)
     iobj = -iobj + SE_FICT_OFFSET_1;
   else
@@ -5557,6 +5850,8 @@ void SwissGetObjName(char *sz, int cchMax, int iobj)
 
 // Similar to FSwissPlanet(), this instead computes a planet's phase, angular
 // diameter, and magnitude. A wrapper around swe_pheno() which computes them.
+// A custom object's come from Ephemeris Prometheia, where that can say, with
+// rInvalid for any it cannot.
 
 flag FSwissPlanetData(real jd, int ind, real *rPhase, real *rDiam, real *rMag)
 {
@@ -5574,7 +5869,20 @@ flag FSwissPlanetData(real jd, int ind, real *rPhase, real *rDiam, real *rMag)
     iobj = ind - oCer + SE_CERES;
   else if (ind == oPho)
     iobj = SE_PHOLUS;
-  else
+  else if (FCust(ind)) {
+    if (!FEphPromPhenomena(ind, JulianDayFromTime(jd), rPhase, rDiam, rMag))
+      return fFalse;
+    // A size the object table has for this body stands: the user's own
+    // (-YS), a moon's, or that of the body the slot is built in to hold.
+    iobj = ind - custLo;
+    if (rObjDiam[ind] != rObjDiamDef[ind] || rgTypSwiss[iobj] == 3 ||
+      (rgTypSwiss[iobj] == rgTypSwissDef[iobj] &&
+      rgObjSwiss[iobj] == rgObjSwissDef[iobj]))
+      if (RObjDiam(ind) > 0.0)
+        *rDiam = RAtnD(RObjDiam(ind) / 2.0 / (PtLen(space[ind]) * rAUToKm)) *
+          2.0;
+    return fTrue;
+  } else
     return fFalse;
 
   iflag = GetSwissFlags();

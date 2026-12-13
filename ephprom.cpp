@@ -346,6 +346,9 @@ double REphPromElemDiff(CONST char *szFile)
 #include <stdarg.h>
 #include <time.h>
 #include <chrono>
+#ifdef _WIN32
+#include <filesystem>
+#endif
 #include <set>
 #include <string>
 #include <vector>
@@ -393,9 +396,29 @@ CONST char *SzEphPromParam(int iParam)
 
 static prometheia_engine *pephProm = NULL;
 static flag fEphPromOpen = fFalse;      // resolved and opened
-static char szEphPromState[512];        // the current state text
-static char szEphPromEphe[300], szEphPromCat[300], szEphPromPert[300],
-  szEphPromLong[300];
+static char szEphPromState[1100];       // the current state text
+#define cchEphPromPath 1024             // a longer path is refused, not cut
+static char szEphPromEphe[cchEphPromPath], szEphPromCat[cchEphPromPath],
+  szEphPromPert[cchEphPromPath], szEphPromLong[cchEphPromPath];
+
+// What the open engine is doing without: an optional file (the catalog, the
+// perturbers, the planets file for other years) that was not found or did
+// not open, as sentences, "" for nothing. The planets go on being computed.
+// Such a file used to fail the whole source, so one damaged asteroid kernel
+// moved every planet to the next source in the chain.
+static char szEphPromWarn[1024];
+
+// The four files as the engine opened them, to notice one replaced on disk.
+typedef struct _ephpromfile {
+  long lSize;              // -1: not there
+  time_t tMod;
+} EPHPROMFILE;
+static EPHPROMFILE rgEphPromFile[cepPromParam];
+static time_t tEphPromChecked = 0;
+
+// The last open that failed: what it was asked, when, and why.
+static std::string strEphPromFailed, strEphPromFailedWhy;
+static time_t tEphPromFailed = 0;
 
 // The Debug window's statistics (SzEphPromDebug(), below): kept by the
 // engine's open, FEphPromCompute() per object and FSubmitProm() per cast.
@@ -411,6 +434,7 @@ static CONST char *rgszEpkStat[cepkStat] = {"planets, Sun, Moon",
 static CONST char *rgszEpkShort[cepkStat] = {"planet", "catalog",
   "node/apse", "hypothet.", "star", "moon", "centre"};
 
+#define msEphPromBusy 150  // a cast longer than this shows a wait cursor
 #define cEphPromHist 24    // log2 microsecond buckets: <1us .. >=8s
 
 typedef struct _ephpromlast {
@@ -526,6 +550,8 @@ void EphPromStop(void)
   pephProm = NULL;
   fEphPromOpen = fFalse;
   rEphPromTidAcc = 0.0;
+  *szEphPromWarn = chNull;
+  strEphPromFailed.clear();
   // What the engine was opened from describes an OPEN engine, so it goes
   // with it. Held past the close, these were three of Astrolog's own
   // allocations that nothing ever released: every cast through this
@@ -541,19 +567,42 @@ void EphPromStop(void)
 // -- the same list SwissEnsurePath() walks -- then the program's own
 // ephem/ folder, then over ephe/ beside the program, which is where a
 // Prometheia checkout keeps its kernels. A name with a directory in it is
-// tried as given. The first hit wins; fFalse leaves szPath empty.
+// tried as given, then, if relative, from the program's own folder, as a
+// -Yi folder is. Both slashes count: Qt's file dialog answers "C:/x/y.441"
+// on Windows, where chDirSep alone took that for a bare name and looked for
+// it inside every folder. The first hit wins; fFalse leaves szPath empty.
+static flag FEphPromTry(CONST char *szDir, CONST char *szFile, char *szPath,
+  int cch)
+{
+  char szTry[cchEphPromPath];
+
+  if (CchSz(szDir) + 1 + CchSz(szFile) >= Min(cch, cchEphPromPath))
+    return fFalse;    // Too long: a path cut short names some other file.
+  if (*szDir)
+    sprintf2(S(szTry), "%s%c%s", szDir, chDirSep, szFile);
+  else
+    sprintf2(S(szTry), "%s", szFile);
+  if (!FFileExists(szTry))
+    return fFalse;
+  sprintf2(szPath, cch, "%s", szTry);
+  return fTrue;
+}
+
 flag FEphPromFindFile(CONST char *szFile, char *szPath, int cch)
 {
-  char szTry[300];
   int i;
 
   if (!FSzSet(szFile))
     return fFalse;
-  if (strchr(szFile, chDirSep) != NULL) {
-    if (!FFileExists(szFile))
+  if (strchr(szFile, chDirSep) != NULL || strchr(szFile, '/') != NULL) {
+    char szAbs[cchSzMax];
+
+    if (FEphPromTry("", szFile, szPath, cch))
+      return fTrue;
+    if (CchSz(szFile) >= cchSzMax)
       return fFalse;
-    sprintf2(szPath, cch, "%s", szFile);
-    return fTrue;
+    SzPathDirAbs(szFile, S(szAbs));
+    return FEphPromTry("", szAbs, szPath, cch);
   }
   for (i = 0; i < 10; i++) {
     char szDir[cchSzMax];
@@ -564,11 +613,8 @@ flag FEphPromFindFile(CONST char *szFile, char *szPath, int cch)
     // default "-Yi1 ephem" found the kernels only when the program was
     // started from its own folder.
     SzPathDirAbs(us.rgszPath[i], S(szDir));
-    sprintf2(S(szTry), "%s%c%s", szDir, chDirSep, szFile);
-    if (FFileExists(szTry)) {
-      sprintf2(szPath, cch, "%s", szTry);
+    if (FEphPromTry(szDir, szFile, szPath, cch))
       return fTrue;
-    }
   }
   // The program's own ephem/, whatever -Yi says. The files shipped with
   // the program live there -- the DE441 cut, its kernel and the body
@@ -579,18 +625,11 @@ flag FEphPromFindFile(CONST char *szFile, char *szPath, int cch)
     char szDir[cchSzMax];
 
     SzPathDirAbs("ephem", S(szDir));
-    sprintf2(S(szTry), "%s%c%s", szDir, chDirSep, szFile);
-    if (FFileExists(szTry)) {
-      sprintf2(szPath, cch, "%s", szTry);
+    if (FEphPromTry(szDir, szFile, szPath, cch))
       return fTrue;
-    }
+    SzPathDirAbs("ephe", S(szDir));
+    return FEphPromTry(szDir, szFile, szPath, cch);
   }
-  sprintf2(S(szTry), "ephe%c%s", chDirSep, szFile);
-  if (FFileExists(szTry)) {
-    sprintf2(szPath, cch, "%s", szTry);
-    return fTrue;
-  }
-  return fFalse;
 }
 
 
@@ -609,22 +648,28 @@ flag FEphPromFindFile(CONST char *szFile, char *szPath, int cch)
 static CONST char *rgszEphe[] = {"linux_p1550p2650.440", "de440s.bsp",
   "linux_p1900p2100.441"};
 static CONST char szEphPromLongDefault[] = "linux_m13000p17000.441";
+static CONST char *rgszEphPromLong[] = {szEphPromLongDefault};
 static CONST char *rgszEphPromCat[] = {"astrolog-bodies.epm"};
 static CONST char *rgszEphPromPert[] = {"sb441-n16.bsp",
   "sb441-n16-de440span.bsp", "sb441-p1900p2100.bsp"};
 #define CSZ(rgsz) ((int)(sizeof(rgsz)/sizeof(CONST char *)))
 
-// The first of a default list found over the paths, or fFalse.
+// The next of a default list found over the paths, from index i on: its
+// index, or -1 with szPath empty when there is none.
+static int IEphPromFindNext(int i, CONST char **rgsz, int csz, char *szPath,
+  int cch)
+{
+  for (; i < csz; i++)
+    if (FEphPromFindFile(rgsz[i], szPath, cch))
+      return i;
+  *szPath = chNull;
+  return -1;
+}
+
 static flag FEphPromFindFirst(CONST char **rgsz, int csz, char *szPath,
   int cch)
 {
-  int i;
-
-  for (i = 0; i < csz; i++)
-    if (FEphPromFindFile(rgsz[i], szPath, cch))
-      return fTrue;
-  *szPath = chNull;
-  return fFalse;
+  return IEphPromFindNext(0, rgsz, csz, szPath, cch) >= 0;
 }
 
 // What an empty field means, said with the file it actually is: the
@@ -661,7 +706,7 @@ void SzEphPromEmpty(int iep, flag fLong, char *sz, int cch)
       "for one" : rgszEphe[0], rgszEphe[1], rgszEphe[2]);
   else if (iep == epPrometheiaLongspan)
     sprintf2(sz, cch, !fLong ? "%s" : "Left empty, a date outside the "
-      "planets file's own years goes to the next source in the chain: %s, "
+      "planets file's own years comes from another ephemeris: %s, "
       "which covers -13000 to 17000, was not found.", !fLong ? "empty: "
       "none; Planets' years only" : szEphPromLongDefault);
   else if (iep == epPrometheiaCatalog)
@@ -679,7 +724,7 @@ void SzEphPromEmpty(int iep, flag fLong, char *sz, int cch)
 
 // Which years the open engine's planets files answer, said for the Test:
 // "Planets from linux_p1900p2100.441, December 4, 1899 to January 12,
-// 2100; other years go to the next source in the chain." From the library's own
+// 2100; other years come from another ephemeris." From the library's own
 // record of each file (prometheia_engine_ephemeris_span(), C API since
 // their 624c96d, asked for by this dialog): a file cut to 1900-2100 is
 // padded out to whole 32-day records, so its name's years are not quite
@@ -724,10 +769,11 @@ void SzEphPromSpans(char *sz, int cch)
     pch += CchSz(pch);
   }
   if (*sz)
-    sprintf2(pch, cch - (int)(pch - sz), "%s", "; other years go to the "
-      "next source in the chain");
+    sprintf2(pch, cch - (int)(pch - sz), "%s", "; other years come "
+      "from another ephemeris");
 }
 
+// The planets file, the one the source cannot do without.
 static flag FEphPromResolve(char *szWhy, int cch)
 {
   if (FSzSet(SzEphPromParam(epPromEphemeris))) {
@@ -755,50 +801,6 @@ static flag FEphPromResolve(char *szWhy, int cch)
       return fFalse;
     }
   }
-  // The catalog and the perturbers: named, they must be found; empty,
-  // the first of their defaults found, and none if none is.
-  *szEphPromCat = chNull;
-  if (!FSzSet(SzEphPromParam(epPromCatalog)))
-    FEphPromFindFirst(rgszEphPromCat, CSZ(rgszEphPromCat), szEphPromCat,
-      (int)sizeof(szEphPromCat));
-  else if (!FEphPromFindFile(SzEphPromParam(epPromCatalog), szEphPromCat,
-      (int)sizeof(szEphPromCat))) {
-    sprintf2(S(szEphPromState), "the asteroid catalog '%s' was not found",
-      SzEphPromParam(epPromCatalog));
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "%s", szEphPromState);
-    return fFalse;
-  }
-  // The long-span file, behind the first and consulted outside its span.
-  // Named: it must be found. Empty: JPL's DE441 by its file name, if it is
-  // on the -Yi paths, and nothing otherwise -- a missing long-span file is
-  // not a missing ephemeris, it only means dates outside the first file's
-  // span fall through the chain to the next source, as they always have.
-  *szEphPromLong = chNull;
-  if (FSzSet(SzEphPromParam(epPromLongspan))) {
-    if (!FEphPromFindFile(SzEphPromParam(epPromLongspan), szEphPromLong,
-      (int)sizeof(szEphPromLong))) {
-      sprintf2(S(szEphPromState), "the planets file for other years '%s' "
-        "was not found", SzEphPromParam(epPromLongspan));
-      if (szWhy != NULL)
-        sprintf2(szWhy, cch, "%s", szEphPromState);
-      return fFalse;
-    }
-  } else if (!FEphPromFindFile(szEphPromLongDefault, szEphPromLong,
-    (int)sizeof(szEphPromLong)))
-    *szEphPromLong = chNull;
-  *szEphPromPert = chNull;
-  if (!FSzSet(SzEphPromParam(epPromPerturbers)))
-    FEphPromFindFirst(rgszEphPromPert, CSZ(rgszEphPromPert), szEphPromPert,
-      (int)sizeof(szEphPromPert));
-  else if (!FEphPromFindFile(SzEphPromParam(epPromPerturbers), szEphPromPert,
-      (int)sizeof(szEphPromPert))) {
-    sprintf2(S(szEphPromState), "the asteroid perturbers file '%s' was not "
-      "found", SzEphPromParam(epPromPerturbers));
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "%s", szEphPromState);
-    return fFalse;
-  }
   return fTrue;
 }
 
@@ -814,30 +816,149 @@ flag FEphPromAvailable(char *szWhy, int cch)
   return fTrue;
 }
 
+// What the open engine is doing without, "" for nothing (szEphPromWarn).
+CONST char *SzEphPromWarn(void)
+{
+  return fEphPromOpen ? szEphPromWarn : "";
+}
+
+// Add a sentence to it, "the asteroid catalog", its file and why not.
+static void EphPromWarnAdd(CONST char *szWhat, CONST char *szFile,
+  CONST char *szWhy)
+{
+  int cchAt = CchSz(szEphPromWarn);
+
+  sprintf2(SO(szEphPromWarn + cchAt, szEphPromWarn), "%s%s '%s' %s",
+    cchAt > 0 ? "; " : "", szWhat, szFile, szWhy);
+}
+
+// A path as the library takes one, which is UTF-8. Astrolog's are in the
+// ANSI code page on Windows, where the two differ for any folder outside
+// ASCII, the shipped files' own included (a user name with an accent).
+static std::string StrEphPromPath(CONST char *szPath)
+{
+#ifdef _WIN32
+  try {
+    auto u8 = std::filesystem::path(szPath).u8string();
+    return std::string(u8.begin(), u8.end());
+  } catch (...) {
+  }
+#endif
+  return szPath;
+}
+
+// Open one optional file, whose parameter is iep. Named, it is that file or
+// nothing; empty, the first of its defaults that opens. One that is not
+// found or will not open is said in szEphPromWarn and left out.
+static void EphPromAdd(int iep, CONST char *szWhat, CONST char **rgsz,
+  int csz, char *szPath, int cch, prometheia_status (*pfnAdd)
+  (prometheia_engine *, CONST char *, prometheia_error *))
+{
+  CONST char *szParam = SzEphPromParam(iep);
+  prometheia_error err;
+  char szWhy[sizeof(err.message) + 32];
+  int i = 0;
+
+  *szPath = chNull;
+  if (FSzSet(szParam)) {
+    if (!FEphPromFindFile(szParam, szPath, cch)) {
+      EphPromWarnAdd(szWhat, szParam, "was not found");
+      return;
+    }
+  } else if ((i = IEphPromFindNext(0, rgsz, csz, szPath, cch)) < 0)
+    return;
+  while (pfnAdd(pephProm, StrEphPromPath(szPath).c_str(), &err) !=
+    PROMETHEIA_OK) {
+    sprintf2(S(szWhy), "did not open (%s)", err.message);
+    EphPromWarnAdd(szWhat, szPath, szWhy);
+    *szPath = chNull;
+    if (FSzSet(szParam) ||
+      (i = IEphPromFindNext(i + 1, rgsz, csz, szPath, cch)) < 0)
+      return;
+  }
+}
+
+// The size and time of each file in use, or of the one that would be were it
+// there or sound, so that adding, replacing or repairing it is seen. fTrue if
+// any differs from the last look.
+static flag FEphPromFilesMoved(void)
+{
+  CONST char *rgsz[cepPromParam];
+  struct { CONST char **rgsz; int csz; } rgdef[cepPromParam];
+  char szFind[cchEphPromPath];
+  EPHPROMFILE rgef[cepPromParam];
+  struct stat st;
+  int iep;
+  flag fMoved;
+
+  rgsz[epPromEphemeris] = szEphPromEphe; rgsz[epPromCatalog] = szEphPromCat;
+  rgsz[epPromPerturbers] = szEphPromPert; rgsz[epPromLongspan] = szEphPromLong;
+  rgdef[epPromEphemeris].rgsz = rgszEphe;
+  rgdef[epPromEphemeris].csz = CSZ(rgszEphe);
+  rgdef[epPromCatalog].rgsz = rgszEphPromCat;
+  rgdef[epPromCatalog].csz = CSZ(rgszEphPromCat);
+  rgdef[epPromPerturbers].rgsz = rgszEphPromPert;
+  rgdef[epPromPerturbers].csz = CSZ(rgszEphPromPert);
+  rgdef[epPromLongspan].rgsz = rgszEphPromLong;
+  rgdef[epPromLongspan].csz = CSZ(rgszEphPromLong);
+  ClearB((pbyte)rgef, sizeof(rgef));   // Compared whole, padding and all.
+  for (iep = 0; iep < cepPromParam; iep++) {
+    CONST char *sz = rgsz[iep];
+
+    if (*sz == chNull) {
+      *szFind = chNull;
+      if (FSzSet(SzEphPromParam(iep)))
+        FEphPromFindFile(SzEphPromParam(iep), S(szFind));
+      else
+        FEphPromFindFirst(rgdef[iep].rgsz, rgdef[iep].csz, S(szFind));
+      sz = szFind;
+    }
+    rgef[iep].lSize = -1;
+    if (*sz && stat(sz, &st) == 0) {
+      rgef[iep].lSize = (long)st.st_size; rgef[iep].tMod = st.st_mtime;
+    }
+  }
+  fMoved = memcmp(rgef, rgEphPromFile, sizeof(rgef)) != 0;
+  memcpy(rgEphPromFile, rgef, sizeof(rgef));
+  return fMoved;
+}
+
 // The -Yi directories as one string, for noticing that they changed: an
 // empty parameter is a file searched for over them, so a different folder
 // can mean different files under the same parameters.
-static char szEphPromPathsOpened[cchSzMax * 4];
+static std::string strEphPromPathsOpened;
 
-static void SzEphPromPaths(char *sz, int cch)
+static std::string StrEphPromPaths()
 {
-  char *pch = sz;
+  std::string str;
   int i;
 
-  *sz = chNull;
-  for (i = 0; i < 10; i++) {
-    sprintf2(pch, cch - (int)(pch - sz), "%s;", SzSet(us.rgszPath[i]));
-    pch += CchSz(pch);
-  }
+  for (i = 0; i < 10; i++)
+    str += std::string(SzSet(us.rgszPath[i])) + "\n";
+  return str;
+}
+
+// An open that failed. Kept, so the casts after it say the same without
+// trying again: an animation asks many times a second.
+static flag FEphPromFailed(CONST std::string &strAsked, CONST char *szReason,
+  char *szWhy, int cch)
+{
+  if (szWhy != NULL)
+    sprintf2(szWhy, cch, "%s", szReason);
+  strEphPromFailed = strAsked;
+  strEphPromFailedWhy = szReason;
+  tEphPromFailed = time(NULL);
+  return fFalse;
 }
 
 flag FEphPromStart(char *szWhy, int cch)
 {
-  char szWhy2[256], szPaths[cchSzMax * 4];
+  char szWhy2[sizeof(szEphPromState)];
+  std::string strPaths = StrEphPromPaths(), strAsked = strPaths;
   prometheia_error err;
-  int iep;
+  time_t tNow = time(NULL);
+  int iep, i;
 
-  SzEphPromPaths(S(szPaths));
   if (fEphPromOpen) {
     for (iep = 0; iep < cepPromParam; iep++)
       if (!FEqSz(SzSet(rgszEphPromOpenedFrom[iep]), SzEphPromParam(iep))) {
@@ -848,19 +969,29 @@ flag FEphPromStart(char *szWhy, int cch)
         break;
       }
     // Or on files found in a folder the settings no longer name.
-    if (fEphPromOpen && !FEqSz(szPaths, szEphPromPathsOpened))
+    if (fEphPromOpen && strPaths != strEphPromPathsOpened)
       EphPromStop();
+    // Or on files replaced since, looked at no more than once a second.
+    // The library reads a DE file as it goes, so one overwritten in place
+    // answered positions from the wrong records, with no error.
+    if (fEphPromOpen && tNow != tEphPromChecked) {
+      tEphPromChecked = tNow;
+      if (FEphPromFilesMoved())
+        EphPromStop();
+    }
     if (fEphPromOpen)
       return fTrue;
   }
-  if (!FEphPromResolve(szWhy2, (int)sizeof(szWhy2))) {
+  for (iep = 0; iep < cepPromParam; iep++)
+    strAsked += std::string(SzEphPromParam(iep)) + "\n";
+  if (strAsked == strEphPromFailed && RAbs((real)(tNow - tEphPromFailed)) <
+    2.0) {
     if (szWhy != NULL)
-      sprintf2(szWhy, cch, "%s", szWhy2);
+      sprintf2(szWhy, cch, "%s", strEphPromFailedWhy.c_str());
     return fFalse;
   }
-  for (iep = 0; iep < cepPromParam; iep++)
-    FCloneSz(SzEphPromParam(iep), &rgszEphPromOpenedFrom[iep]);
-  sprintf2(S(szEphPromPathsOpened), "%s", szPaths);
+  if (!FEphPromResolve(S(szWhy2)))
+    return FEphPromFailed(strAsked, szWhy2, szWhy, cch);
   // The ABI the library in front of us actually has, against the one
   // these headers describe. EXACTLY equal, not "at least": under 0.x the
   // library grows prometheia_options by APPENDING fields, and a plugin
@@ -879,50 +1010,51 @@ flag FEphPromStart(char *szWhy, int cch)
     pephProm = NULL;
     sprintf2(S(szEphPromState), "failed: ABI %d, built for %d",
       prometheia_abi_version(), PROMETHEIA_ABI_VERSION);
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "the Prometheia library reports ABI version %d "
-        "but this build was compiled for %d; refusing to bind",
-        prometheia_abi_version(), PROMETHEIA_ABI_VERSION);
-    return fFalse;
+    sprintf2(S(szWhy2), "the Prometheia library reports ABI version %d "
+      "but this build was compiled for %d; refusing to bind",
+      prometheia_abi_version(), PROMETHEIA_ABI_VERSION);
+    return FEphPromFailed(strAsked, szWhy2, szWhy, cch);
   }
   EPHPROMCLOCK::time_point tOpen0 = EPHPROMCLOCK::now();
-  if (prometheia_engine_open(szEphPromEphe, &pephProm, &err) !=
-    PROMETHEIA_OK) {
+  // The planets. A file named must open; with none named, the next default
+  // is tried, so a half-copied DE440 in a -Yi folder does not stand in the
+  // way of the one shipped.
+  *szEphPromWarn = chNull;
+  i = FSzSet(SzEphPromParam(epPromEphemeris)) ? CSZ(rgszEphe) :
+    IEphPromFindNext(0, rgszEphe, CSZ(rgszEphe), S(szEphPromEphe));
+  while (prometheia_engine_open(StrEphPromPath(szEphPromEphe).c_str(),
+    &pephProm, &err) != PROMETHEIA_OK) {
+    char szOpen[sizeof(err.message) + 32];
+
     pephProm = NULL;
-    sprintf2(S(szEphPromState), "failed: %s", err.message);
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "the ephemeris did not open: %s", err.message);
-    return fFalse;
+    sprintf2(S(szOpen), "did not open (%s)", err.message);
+    EphPromWarnAdd("the planets file", szEphPromEphe, szOpen);
+    i = IEphPromFindNext(i + 1, rgszEphe, CSZ(rgszEphe), S(szEphPromEphe));
+    if (i < 0) {
+      sprintf2(S(szEphPromState), "failed: %s", szEphPromWarn);
+      sprintf2(S(szWhy2), "%s", szEphPromWarn);
+      *szEphPromWarn = chNull;
+      return FEphPromFailed(strAsked, szWhy2, szWhy, cch);
+    }
   }
-  if (FSzSet(szEphPromLong) &&
-    prometheia_engine_add_ephemeris(pephProm, szEphPromLong, &err) !=
-    PROMETHEIA_OK) {
-    EphPromStop();
-    sprintf2(S(szEphPromState), "failed: %s", err.message);
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "the long-span ephemeris did not open: %s",
-        err.message);
-    return fFalse;
-  }
-  if (FSzSet(szEphPromCat) &&
-    prometheia_engine_add_catalog(pephProm, szEphPromCat, &err) !=
-    PROMETHEIA_OK) {
-    EphPromStop();
-    sprintf2(S(szEphPromState), "failed: %s", err.message);
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "the catalog did not open: %s", err.message);
-    return fFalse;
-  }
-  if (FSzSet(szEphPromPert) &&
-    prometheia_engine_add_perturbers(pephProm, szEphPromPert, &err) !=
-    PROMETHEIA_OK) {
-    EphPromStop();
-    sprintf2(S(szEphPromState), "failed: %s", err.message);
-    if (szWhy != NULL)
-      sprintf2(szWhy, cch, "the perturber kernel did not open: %s",
-        err.message);
-    return fFalse;
-  }
+  for (iep = 0; iep < cepPromParam; iep++)
+    FCloneSz(SzEphPromParam(iep), &rgszEphPromOpenedFrom[iep]);
+  strEphPromPathsOpened = strPaths;
+  // The long-span file, behind the first and consulted outside its span.
+  // Empty: JPL's DE441 by its file name, if it is on the -Yi paths, and
+  // nothing otherwise -- a missing long-span file is not a missing
+  // ephemeris, it only means dates outside the first file's span fall
+  // through the chain to the next source, as they always have.
+  EphPromAdd(epPromLongspan, "the planets file for other years",
+    rgszEphPromLong, CSZ(rgszEphPromLong), S(szEphPromLong),
+    prometheia_engine_add_ephemeris);
+  EphPromAdd(epPromCatalog, "the asteroid catalog", rgszEphPromCat,
+    CSZ(rgszEphPromCat), S(szEphPromCat), prometheia_engine_add_catalog);
+  EphPromAdd(epPromPerturbers, "the asteroid perturbers file",
+    rgszEphPromPert, CSZ(rgszEphPromPert), S(szEphPromPert),
+    prometheia_engine_add_perturbers);
+  FEphPromFilesMoved();
+  tEphPromChecked = tNow;
   // Which DE answers, asked of the engine rather than guessed from file
   // names: a result carries its ephemeris's DE number. J2000 is inside
   // every DE440 file this source looks for; the year 1000 is outside them
@@ -956,6 +1088,11 @@ flag FEphPromStart(char *szWhy, int cch)
     else
       sprintf2(S(szEphPromState), "ready: %s",
         prometheia_engine_source(pephProm));
+    if (*szEphPromWarn) {
+      int cchAt = CchSz(szEphPromState);
+      sprintf2(SO(szEphPromState + cchAt, szEphPromState), ", but %s",
+        szEphPromWarn);
+    }
   }
   return fTrue;
 }
@@ -1341,7 +1478,26 @@ flag FEphPromCompute(CONST EPHPROMQ *pq, EPHPROMANSWER rga[])
     return fFalse;
   g_rDeltaTSec = pq->rDeltaTSec;
   rgEphPromCur.clear();
+#ifdef QT
+  // A catalog body's first position away from the catalog's epoch
+  // integrates its orbit there, some 35 ms each: a first chart of 44 of
+  // them at 1950 is 1.5 seconds (measured 2026-12-12), and the next 0.2
+  // ms. A wait cursor once this cast has run long, so the quick ones do
+  // not flicker.
+  struct BUSYGUARD {
+    EPHPROMCLOCK::time_point t0; flag fBusy;
+    void Check() {
+      if (!fBusy && EPHPROMCLOCK::now() - t0 >
+        std::chrono::milliseconds(msEphPromBusy))
+        fBusy = FWaitCursorQt(fTrue);
+    }
+    ~BUSYGUARD() { if (fBusy) FWaitCursorQt(fFalse); }
+  } bg = {EPHPROMCLOCK::now(), fFalse};
+#endif
   for (int iObj = 0; iObj < pq->cobj; iObj++) {
+#ifdef QT
+    bg.Check();
+#endif
     CONST eph::Object *po = &pq->pargobj[iObj];
     EPHPROMANSWER *pa = &rga[iObj];
     CONST eph::Profile *ppf;
@@ -1431,11 +1587,14 @@ flag FEphPromCompute(CONST EPHPROMQ *pq, EPHPROMANSWER rga[])
           "(3.5a: per-object error 2)");
         continue;
       }
+      // Method 2, the interpolated ("natural") apsides, is the Moon's alone.
       if (po->point > eph::kOrbitPointMax || (po->method != eph::kMethMean &&
-        po->method != eph::kMethOsculating)) {
+        po->method != eph::kMethOsculating &&
+        !(po->method == eph::kMethInterpolated && naif == PROMETHEIA_MOON &&
+        (po->point == eph::kPtPeri || po->point == eph::kPtApo)))) {
         pa->errCode = eph::kOErrUnsupported;
-        sprintf2(S(pa->szErr), "this engine serves orbit methods 0 and 1 "
-          "and points 0-3 only (A.13/A.14)");
+        sprintf2(S(pa->szErr), "this engine serves orbit methods 0 and 1, "
+          "2 for the Moon's apsides, and points 0-3 only (A.13/A.14)");
         continue;
       }
       break;
@@ -1473,7 +1632,8 @@ flag FEphPromCompute(CONST EPHPROMQ *pq, EPHPROMANSWER rga[])
         // arcseconds for the osculating lunar apogee, which moves fast.
         // And the delta-T column still claimed UT1 had been applied.
         int nElem = po->method == eph::kMethMean ? PROMETHEIA_ELEMENTS_MEAN :
-          PROMETHEIA_ELEMENTS_OSCULATING;
+          (po->method == eph::kMethInterpolated ?
+          PROMETHEIA_ELEMENTS_INTERPOLATED : PROMETHEIA_ELEMENTS_OSCULATING);
         s = pq->nTs == eph::kTimeUT1 ?
           prometheia_calc_orbit_point_ut(pephProm, naif, po->point, nElem,
             jd, &opts, &r, &err) :
@@ -1531,6 +1691,15 @@ flag FEphPromCompute(CONST EPHPROMQ *pq, EPHPROMANSWER rga[])
             eph::kOErrDataMissing)));
           sprintf2(S(pa->szErr), "%s", err.message);
         }
+        // A planet or the Moon, refused inside the years the file covers:
+        // the file opened and its data cannot be read. The next source in
+        // the chain answers, and nothing on the chart would show it. Not
+        // the Sun, which a question from the Sun refuses rightly.
+        if (po->kind == eph::kObjBody && (FBetween(naif, 1, 9) ||
+          naif == 301 || naif == 399) && s != kPromErrCoverage &&
+          s != PROMETHEIA_ERROR_NOT_FOUND)
+          SetEphSubmitWarn("its planets file may be damaged, as it gave no "
+            "position for a date inside the years it covers");
         continue;
       }
       FillRow(ppf, &r, pa, rDeltaT, iRow);
@@ -1622,6 +1791,7 @@ static flag FSubmitProm(EPHQUERY *pq)
     SetEphSubmitWhy(szWhy);
     return fFalse;               // the walk asks the next source
   }
+  SetEphSubmitWarn(SzEphPromWarn());
 
   // The Delta T paired with THIS engine's Moon: rEphPromTidAcc is the
   // tidal term of the file it opened, which the server route has to
@@ -1707,10 +1877,22 @@ static flag FSubmitProm(EPHQUERY *pq)
     // degrees out -- which is exactly the defect the server source had
     // as P1. The prometheia group's star-parity leg is the net, and it
     // checks provenance so a swiss fallback cannot answer for both.
+    // The user's own zodiac offsets (-s <offset>, -Ys <offset>) ride on a
+    // body row for the same reason: is.rSid holds them, so the host takes
+    // off here what it adds back, and FSwissPlanet() puts them on top. Left
+    // out until 2026-12-12, they moved the cusps and stars and not the
+    // planets, in every ayanamsa Astrolog spells as an offset (Lahiri...).
     prow->rg[0] = req.objs[iO].kind == eph::kObjStar ? rga[iO].prgVal[0] :
-      rga[iO].prgVal[0] - is.rSid;
+      rga[iO].prgVal[0] - is.rSid + (us.fSidereal ? us.rZodiacOffset : 0.0) +
+      us.rZodiacOffsetAll;
     prow->rg[1] = rga[iO].prgVal[1];
-    prow->rg[2] = rga[iO].prgVal[2];
+    // No distance (M31: no parallax) is 0 on the wire, but the host places
+    // the star in space, and 0 is the Sun's own spot: seen from a node or
+    // Lilith, whose vector the chart then subtracts, it landed anywhere.
+    // sefstars.txt may have one, and it says a billion AU where not.
+    prow->rg[2] = (rga[iO].metaFlags & eph::kMetaNoDistance) ?
+      RSwissStarDist(SzSet(pq->rgszName[i])) :
+      rga[iO].prgVal[2];
     prow->rg[3] = rga[iO].prgVal[3];
     prow->rg[4] = rga[iO].prgVal[4];
     prow->rg[5] = rga[iO].prgVal[5];
@@ -1763,6 +1945,53 @@ static int NLookupProm(CONST char *sz, EPHMATCH *rgm, int cMax)
     cm++;
   }
   return cm;
+}
+
+CONST char *SzEphPromVersion(void)
+{
+  return prometheia_version();
+}
+
+CONST char *SzEphPromObjWhy(int obj)
+{
+  static char szWhy[cchSzMax + 8];
+  char rgszDate[2][24];
+  double jd1 = 0.0, jd2 = 0.0, jdA, jdB;
+  prometheia_error err;
+  int i, j, c, mon, day, yea;
+
+  for (i = 0; i < (int)rgEphPromLast.size(); i++) {
+    CONST EPHPROMLAST *pl = &rgEphPromLast[i];
+    if (pl->iObjQuery != obj || pl->nErr == 0)
+      continue;
+    // A chart outside the years of every planets file: said as dates,
+    // where the engine says it as Julian days.
+    c = pephProm == NULL ? 0 : prometheia_engine_ephemeris_count(pephProm);
+    for (j = 0; j < c; j++)
+      if (prometheia_engine_ephemeris_span(pephProm, j, &jdA, &jdB, NULL,
+        &err) == PROMETHEIA_OK) {
+        jd1 = jd2 == 0.0 ? jdA : Min(jd1, jdA);
+        jd2 = jd2 == 0.0 ? jdB : Max(jd2, jdB);
+      }
+    if (pl->nErr == eph::kOErrCoverage && jd2 != 0.0 &&
+      !FBetween(sEPS.rCastJd, jd1, jd2)) {
+      for (j = 0; j < 2; j++) {
+        JulianToMdy(j == 0 ? jd1 : jd2, &mon, &day, &yea);
+        sprintf2(S(rgszDate[j]), "%s", SzDate(mon, day, yea, 1));
+      }
+      sprintf2(S(szWhy), "the date is outside the years its planets files "
+        "cover, %s to %s", rgszDate[0], rgszDate[1]);
+    } else if (pl->nErr == eph::kOErrUnknownBody && pl->naif > 20000000)
+      // An asteroid by its SPK-ID, which below 50000000 is its number.
+      sprintf2(S(szWhy), "asteroid %d is not in its catalog",
+        pl->naif - (pl->naif < 50000000 ? 20000000 : 0));
+    else if (pl->nErr == eph::kOErrUnknownBody)
+      sprintf2(S(szWhy), "no file it has loaded holds this body");
+    else
+      sprintf2(S(szWhy), "%s", pl->szErr);
+    return szWhy;
+  }
+  return NULL;
 }
 
 // --------------------------------------------------------------------------
@@ -2160,9 +2389,11 @@ CONST char *SzEphPromDebug(void)
       else
         sprintf2(S(sz), "declined: %s (%s)", SzDbgErr(pl->nErr),
           pl->szErr);
-      DbgAdd("  %-14.14s %10s  %-10s %10s %11s  %s\n", pl->iObjQuery >= 0 ?
-        szObjDisp[pl->iObjQuery] : pl->szName, szN, rgszEpkShort[pl->nKind],
-        szC, szS, sz);
+      // A side call's index is not always an object's: a star's is its
+      // catalog number, and an asteroid listing's (-XE) is 10000 + n.
+      DbgAdd("  %-14.14s %10s  %-10s %10s %11s  %s\n", pl->nKind != epkStar
+        && FBetween(pl->iObjQuery, 0, objMax-1) ? szObjDisp[pl->iObjQuery] :
+        pl->szName, szN, rgszEpkShort[pl->nKind], szC, szS, sz);
     }
     for (i = 0; i < (int)rgstrSrc.size(); i++)
       DbgAdd("  %s[%c] %s\n", i == 0 ? "\n" : "", 'A' + Min(i, 25),
@@ -2183,5 +2414,161 @@ EPHSRCDEF ephsrcPrometheia = {
   FAvailableProm, GetCapsProm, StateProm, StartProm, StopProm,
   FSubmitProm, FReadProm, HintProm, NLookupProm
 };
+
+// --------------------------------------------------------------------------
+// What the shared core asks the engine besides positions (ephem.h): which
+// body a name means and what a number is called, a star's magnitude, a
+// body's phase, size and brightness. Each answers fFalse for "not known
+// here", and the caller goes on as a build without Prometheia does.
+
+// Astrolog's number for a body (-Yeb) from its SPK-ID, or 0 for a body that
+// has none. A numbered asteroid's SPK-ID is 20000000 + its number; an
+// unnumbered one's, over 50000000, is the only number it has. A comet's
+// older id (1000012) would read back as an asteroid number.
+static int NObjFromSpkProm(int naif)
+{
+  return FBetween(naif, 20000001, 49999999) ? naif - 20000000 :
+    (naif > 50000000 ? naif : 0);
+}
+
+// The body a name or designation means: "Eros" is 433, "2010 KZ39" is
+// 50525165.
+flag FEphPromBodyFind(CONST char *sz, int *pnObj)
+{
+  char szWhy[256];
+  prometheia_error err;
+  int naif, n;
+
+  if (!FEphPromStart(S(szWhy)) ||
+    prometheia_engine_lookup(pephProm, sz, &naif, &err) != PROMETHEIA_OK)
+    return fFalse;
+  n = NObjFromSpkProm(naif);
+  if (n <= 0)
+    return fFalse;
+  *pnObj = n;
+  return fTrue;
+}
+
+// What a body is called: its name, or the designation of one without.
+flag FEphPromBodyName(int nObj, char *sz, int cch)
+{
+  char szT[256];
+  prometheia_object_entry oe;
+  prometheia_error err;
+
+  if (nObj <= 0 || !FEphPromStart(S(szT)))
+    return fFalse;
+  sprintf2(S(szT), "naif:%d", nObj > 20000000 ? nObj : nObj + 20000000);
+  if (prometheia_object_info(pephProm, szT, &oe, &err) != PROMETHEIA_OK)
+    return fFalse;
+  if (!FSzSet(oe.name) && !FSzSet(oe.designation))
+    return fFalse;
+  sprintf2(sz, cch, "%s", FSzSet(oe.name) ? oe.name : oe.designation);
+  return fTrue;
+}
+
+static flag FAsciiSz(CONST char *sz)
+{
+  for (; *sz; sz++)
+    if ((uchar)*sz >= 0x80)
+      return fFalse;
+  return fTrue;
+}
+
+// A star or deep sky object the engine's own catalog has: its name, its
+// magnitude (rStarNot where it has none) and its distance in AU (0.0 where
+// that is not known). The catalog is built in, so this needs no files.
+flag FEphPromStarData(CONST char *sz, char *szName, int cch, real *prMag,
+  real *prDist)
+{
+  prometheia_star ps;
+  prometheia_error err;
+  CONST char *pch = ps.name, *pchEnd;
+  int i;
+
+  if (prometheia_star_find(sz, &i, &err) != PROMETHEIA_OK ||
+    prometheia_star_info(i, &ps, &err) != PROMETHEIA_OK)
+    return fFalse;
+  if (szName != NULL) {
+    // A star with no proper name displays its designation in Greek letters
+    // and superscripts, which a chart's text cannot: its first name that
+    // is plain, or else the one it was asked for by.
+    if (FAsciiSz(ps.name))
+      sprintf2(szName, cch, "%s", ps.name);
+    else {
+      std::string str = sz;
+      for (pch = ps.names; *pch; pch = *pchEnd ? pchEnd + 1 : pchEnd) {
+        for (pchEnd = pch; *pchEnd && *pchEnd != '|'; pchEnd++)
+          ;
+        if (FAsciiSz(std::string(pch, pchEnd).c_str())) {
+          str.assign(pch, pchEnd);
+          break;
+        }
+      }
+      sprintf2(szName, cch, "%s", str.c_str());
+    }
+  }
+  if (prMag != NULL)
+    *prMag = isnan(ps.vmag) ? rStarNot : ps.vmag;
+  if (prDist != NULL)
+    *prDist = ps.parallax_mas > 0.0 ? 1000.0 / ps.parallax_mas * rPCToAU :
+      0.0;
+  return fTrue;
+}
+
+// Where that star is, in degrees of right ascension and declination in the
+// ICRS at 2000.
+flag FEphPromStarPlace(CONST char *sz, real *prRA, real *prDec)
+{
+  prometheia_star ps;
+  prometheia_error err;
+  real yr;
+  int i;
+
+  if (prometheia_star_find(sz, &i, &err) != PROMETHEIA_OK ||
+    prometheia_star_info(i, &ps, &err) != PROMETHEIA_OK)
+    return fFalse;
+  yr = 2000.0 - ps.epoch_jyear;
+  *prDec = ps.dec_deg + ps.pm_dec_mas_yr * yr / 3.6e6;
+  *prRA = ps.ra_deg + ps.pm_ra_mas_yr * yr / 3.6e6 / RCosD(ps.dec_deg);
+  return fTrue;
+}
+
+// The illuminated fraction, diameter in degrees and magnitude of a body,
+// as FSwissPlanetData() answers them, with rInvalid for what the engine
+// cannot say. Only where Prometheia is one of the sources selected. The
+// body and the settings are the cast's own question's (ephreq.h).
+flag FEphPromPhenomena(int ind, real jd, real *prPhase, real *prDiam,
+  real *prMag)
+{
+  char szWhy[256];
+  int rgisrc[cEphSrcBuiltIn], cisrc, isrc;
+  SWISSSPEC ss;
+  eph::Profile pf;
+  eph::Object obj;
+  prometheia_options opts;
+  prometheia_object po;
+  prometheia_phenomena pp;
+  prometheia_error err;
+
+  cisrc = CEphChainSrc(us.szEphemSource, rgisrc, cEphSrcBuiltIn);
+  for (isrc = 0; isrc < cisrc; isrc++)
+    if (PephsrcGet(rgisrc[isrc]) == &ephsrcPrometheia)
+      break;
+  if (isrc >= cisrc || !FSwissPlanetSpec(ind, us.objCenter, &ss) ||
+    !FEphV4FromSwiss(&ss, &pf, &obj) || obj.kind != eph::kObjBody ||
+    !FEphPromOptions(&pf, &opts) || !FEphPromStart(S(szWhy)))
+    return fFalse;
+  po.kind = PROMETHEIA_OBJECT_BODY; po.id = obj.naif; po.token = NULL;
+  if (prometheia_calc_phenomena_ut(pephProm, &po, jd, &opts, &pp, &err) !=
+    PROMETHEIA_OK)
+    return fFalse;
+  *prPhase = isnan(pp.illuminated_fraction) ? rInvalid :
+    pp.illuminated_fraction;
+  *prDiam = isnan(pp.diameter_arcsec) ? rInvalid :
+    pp.diameter_arcsec / 3600.0;
+  *prMag = isnan(pp.magnitude) ? rInvalid : pp.magnitude;
+  return fTrue;
+}
 
 #endif // PROMETHEIA

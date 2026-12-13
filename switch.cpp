@@ -537,6 +537,10 @@ static int NSwYD(CONST char *szSwitch, PARSEIN *pin)
   i = NParseSz(pin->argv[1], pmObject);
   if (FErrorValN("YD", !FItem(i), i, 1))
     return tcError;
+  // Settings files saved before 2026-12-12 carry the "???" of a name -Ye
+  // did not find, which would replace the one it finds now.
+  if (FCust(i) && FObjDispUnknown(pin->argv[2]))
+    return 2;
   SetObjDisp(i, CchSz(pin->argv[2]) >= 2 ? pin->argv[2] : szObjName[i]);
   return 2;
 }
@@ -625,7 +629,7 @@ static int NSwYF(CONST char *szSwitch, PARSEIN *pin)
 static int NSwYe(CONST char *szSwitch, PARSEIN *pin)
 {
   OBJDEF od;
-  char szName[cchSzDef], ch1, ch2, *pch;
+  char szName[cchSzDef], sz[cchSzMax], ch1, ch2, *pch;
   int i, j, k, l;
 
   if (FErrorArgc("Ye", pin->argc, 2))
@@ -640,7 +644,14 @@ static int NSwYe(CONST char *szSwitch, PARSEIN *pin)
     (ch1 == 'A')*5;
   if (j > 0)
     ch1 = ch2;
-  k = (j == 2 ? NParseSz(pin->argv[2], pmObject) : NFromSz(pin->argv[2]));
+  if (j != 1)
+    k = (j == 2 ? NParseSz(pin->argv[2], pmObject) : NFromSz(pin->argv[2]));
+  else if (!FObjSelAsteroid(pin->argv[2], &k)) {
+    sprintf2(S(sz), "No asteroid is known as \"%s\", passed to parameter #2 "
+      "of switch %cYeb.\n", pin->argv[2], chSwitch);
+    PrintError(sz);
+    return tcError;
+  }
   if (FErrorValN("Ye", !FValidCustom(k, j), k, 2))
     return tcError;
   od.nTyp = j; od.nObj = k;

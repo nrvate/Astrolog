@@ -28,7 +28,12 @@ else
 fi
 
 # Exec= must point at something that exists and runs.
-exec_path=$(sed -n 's/^Exec=//p' "$entry" | head -1 | awk '{print $1}')
+# The program is the first word, or all of a quoted path with spaces in it.
+exec_path=$(sed -n 's/^Exec=//p' "$entry" | head -1)
+case $exec_path in
+  \"*) exec_path=${exec_path#\"}; exec_path=${exec_path%%\"*} ;;
+  *) exec_path=${exec_path%% *} ;;
+esac
 [ -x "$exec_path" ] || { echo "Exec= points at $exec_path, which is not executable"; bad=1; }
 
 # Icon= is a NAME, not a path: the lookup is
