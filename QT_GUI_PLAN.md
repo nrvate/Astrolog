@@ -13495,12 +13495,12 @@ scope and aren't outstanding either: all 42 are ported, see item 1.)
   not gitignored, not meant to persist.
 - Git hygiene for this repo specifically: never put a `Claude-Session:`
   line in commit messages here (existing history was scrubbed of it once
-  already at the user's request). `Co-Authored-By:` is fine. Create new
-  commits, don't amend. *(Corrected 2026-08-25 — this used to say the
+  already at the user's request), and no `Co-Authored-By:` or other
+  attribution (2026-12-12). Create new commits, don't amend. *(Corrected 2026-08-25 — this used to say the
   `qt` branch had never been pushed and that `origin` was upstream.
   Neither is true now.)* `origin` is the user's own fork,
-  `git@github.com:nrvate/Astrolog.git` over SSH, and `qt` is pushed to it
-  after each commit. `upstream` is `CruiserOne/Astrolog` with its push
+  `nrvate/Astrolog` over SSH; the maintainer pushes `qt` to it, and an
+  agent only commits (2026-12-12). `upstream` is `CruiserOne/Astrolog` with its push
   URL deliberately set to `DISABLED` — don't try to push there.
 
 

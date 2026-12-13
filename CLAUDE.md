@@ -1253,7 +1253,7 @@ The push lane and the slow lane are gone with them; their scripts are
 not.
 
 **Cutting a release**, in order, because nothing runs on a push to
-catch a mistake earlier:
+catch a mistake earlier (the `git push` steps are the maintainer's):
 
 ```sh
 make check                          # everything local, ~2 minutes
@@ -1324,14 +1324,17 @@ runs in seconds on a laptop.
 
 - **Never put a `Claude-Session:` line in a commit message here.** History
   was scrubbed of it once already at the user's request.
-  `Co-Authored-By:` is fine. Create new commits, don't amend.
+  **No `Co-Authored-By:` either, or attribution of any kind** (the
+  maintainer, 2026-12-12). Create new commits, don't amend.
+- **Never push, branches or tags. Commit locally and say so; the
+  maintainer pushes** (the maintainer, 2026-12-12).
 - **Never push to `upstream`** (CruiserOne). Its push URL should read
   `DISABLED` — but that lives in `.git/config`, which does **not** survive
   a clone, so on a fresh checkout the guard is simply absent. Check
   `git remote -v` and set it yourself before doing anything else:
   `git remote set-url --push upstream DISABLED`. `origin` is the user's
-  fork, `git@github.com:nrvate/Astrolog.git`; push `qt` there after each
-  commit.
+  fork, `nrvate/Astrolog`, reached over the `github-nrvate` SSH host alias;
+  the maintainer pushes `qt` there.
 - **Never screenshot `import -window root` on the user's real desktop, or
   crop from it** — it leaks unrelated windows. Target a specific window ID
   found via `xdotool search --pid`, never by name substring. (A private
