@@ -47,7 +47,7 @@ Releases carry the binaries a user cannot easily build themselves:
 | `.dmg` | macOS 12 or later, Apple Silicon only — read the note below before downloading |
 
 **On Linux, build it.** There are no `.deb` or `.rpm` packages; building
-takes two commands and about twenty seconds. `tools/build-check.sh`
+takes two commands and about a minute. `tools/build-check.sh`
 verifies the package lists below by building the tree in a container of
 each of twelve distributions -- Ubuntu 22.04/24.04/26.04, Debian 12/13,
 Fedora 43/44, Rocky 9/10, Arch, openSUSE Tumbleweed and Alpine -- and
@@ -158,8 +158,8 @@ plain `make` builds the stock X11 version and the Qt port together, and
 `make all` builds the five release builds -- the console, the Qt port,
 its test binary and the two Windows ones.
 
-`make install` again after a `git pull` updates the installed copy, and
-`make uninstall` (same `PREFIX`) removes what it wrote.
+To update, `git pull && git submodule update --init`, then `make install`
+again. `make uninstall` (same `PREFIX`) removes what it wrote.
 
 ## Status
 

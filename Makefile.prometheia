@@ -32,6 +32,22 @@
 ifeq ($(wildcard $(PROMETHEIA_DIR)/embed/prometheia.mk),)
 $(error $(PROMETHEIA_DIR)/ is not a Prometheia checkout. Astrolog needs it: run "git submodule update --init" (or clone with --recursive), or name another checkout with PROMETHEIA_DIR=/path)
 endif
+
+# "git pull" moves the recorded commit and leaves prometheia/ where it was,
+# and the build then stops on names that library has not got, or compiles and
+# computes something else. Said and no more: trying another commit on purpose
+# is fine. Once per make, for this tree's own prometheia/ only, and nothing
+# without git or a .git (tools/ci-assert-submodule.sh is the check).
+ifeq ($(PROMETHEIA_DIR)$(MAKE_RESTARTS)$(PROMETHEIA_PIN_ASKED),prometheia)
+ifneq ($(shell [ -e .git ] && [ -e prometheia/.git ] && \
+  want=`git ls-files -s prometheia 2>/dev/null | cut -d' ' -f2` && \
+  got=`git -C prometheia rev-parse HEAD 2>/dev/null` && \
+  [ -n "$$want" ] && [ -n "$$got" ] && [ "$$want" != "$$got" ] && echo 1),)
+$(warning prometheia/ is not at the commit this tree records, so the build may fail or compute other numbers. Unless that is on purpose, run: git submodule update --init)
+endif
+endif
+export PROMETHEIA_PIN_ASKED := 1
+
 include $(PROMETHEIA_DIR)/embed/prometheia.mk
 ifneq ($(PROMETHEIA_EMBED_CONTRACT),1)
 $(error Prometheia embed contract is $(PROMETHEIA_EMBED_CONTRACT); this build knows 1 -- see $(PROMETHEIA_DIR)/docs/EMBEDDING.md)

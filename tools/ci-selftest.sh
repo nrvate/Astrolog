@@ -165,6 +165,20 @@ expect fail "submodule: not checked out" tools/ci-assert-submodule.sh "$G"
 mv "$G/.git" "$T/supergit"
 expect 0    "submodule: a source tree with no .git" tools/ci-assert-submodule.sh "$G"
 
+# The same question as the builds ask it: a warning with the command to run,
+# once, where the record and the checkout differ, and nothing where they do
+# not. Asked through an index of its own, so nothing here is touched.
+pin() { GIT_INDEX_FILE=$1 make -n 2>&1 | grep -c "run: git submodule update --init"; }
+if [ -e .git ] && tools/ci-assert-submodule.sh >/dev/null 2>&1; then
+  cp "$(git rev-parse --git-path index)" "$T/idx"
+  expect fail "makefile: prometheia/ as recorded, no warning" pin "$T/idx"
+  GIT_INDEX_FILE="$T/idx" git update-index --cacheinfo "160000,$(git rev-parse HEAD),prometheia"
+  expect 0    "makefile: prometheia/ at another commit, a warning" pin "$T/idx"
+  expect 0    "makefile: and only one" test "$(pin "$T/idx")" = 1
+else
+  skip "makefile: prometheia/ is not at its recorded commit here"
+fi
+
 # qt_windows_dist_audit.py: a complete staged Windows tree passes, and one
 # missing a single ephem/ file fails. Nothing ran its PASSING path before
 # a Windows runner did, and that path held a NameError -- dry run 5 on
