@@ -495,6 +495,20 @@ int main(int argc, char **argv) {
           "zodiac tokens follow SE_SIDM_* numbering");
   }
 
+  // A Swiss asteroid number as an SPK-ID: a catalogue number has 20000000
+  // added, and a number over that is an SPK-ID already and goes as it is.
+  {
+    struct { int32_t n, naif; } const rgast[] = {
+      {433, 20000433}, {136199, 20136199}, {20136199, 20136199},
+      {50525165, 50525165}, {54667839, 54667839}};
+    for (const auto &a : rgast) {
+      eph::Object o;
+      Check(eph::swiss::ObjectFromSwiss(SE_AST_OFFSET + a.n, -1, 0, &o) &&
+            o.kind == eph::kObjBody && o.naif == a.naif,
+            "asteroid " + std::to_string(a.n) + " is asked for as SPK-ID " + std::to_string(a.naif));
+    }
+  }
+
   // The other direction (ephswiss.h ObjectFromSwiss, ProfileFromSwiss): every
   // Swiss call Astrolog makes goes on the wire as a question that maps back
   // to the same call -- the same entry point, body and point, and flags

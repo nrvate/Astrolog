@@ -3355,6 +3355,10 @@ astrolog-ephd and Astrolog's `swiss`/`moshier`/`jpl` plugins use it.
   - 20005145 → `SE_PHOLUS`
   - 20134340 → `SE_PLUTO`, flagged approximated
 - **Other numbered asteroids.** 20000000+N → `SE_AST_OFFSET + N`.
+- **Unnumbered bodies.** Their SPK-ID (50000000 and up) is their only
+  number, so Astrolog's `SE_AST_OFFSET + 54667839` is asked for as 54667839,
+  with nothing added (2026-12-12). The other way is refused: past Swiss's
+  `ipl` bound.
 - **Body centres and moons.** x99 and moon ids → `SE_PLMOON_OFFSET + naif`.
   199–499 are answered as the barycentre and flagged approximated. 0 and 3 are
   per-object error 2.

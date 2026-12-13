@@ -527,6 +527,8 @@ inline const char *ZodiacTokenForSwissMode(int n) {
 // named body's file, and the Moon's ascending or descending node or apogee
 // asked through swe_nod_aps is answered by the named node and apogee
 // bodies. Both name the same point in the sky; neither is the same bits.
+// An unnumbered body (an SPK-ID, over 20000000) goes one way only:
+// BodyFromNaif() refuses it, being past Swiss's ipl bound.
 
 // A plain Swiss body as a NAIF/SPK-ID. False for the named lunar points and
 // hypotheticals (ObjectFromSwiss handles those) and for ids with no form.
@@ -540,7 +542,14 @@ inline bool NaifFromSwissBody(int32_t ipl, int32_t *pnaif) {
   else if (ipl == SE_CHIRON) *pnaif = 20002060;
   else if (ipl == SE_PHOLUS) *pnaif = 20005145;
   else if (ipl >= SE_CERES && ipl <= SE_VESTA) *pnaif = 20000001 + (ipl - SE_CERES);
-  else if (ipl > SE_AST_OFFSET && (int64_t)ipl <= (0x7FFFFFFF - 9099) / 100)
+  else if (ipl > SE_AST_OFFSET + 20000000)
+    // Not an asteroid number but an SPK-ID already: an unnumbered body's
+    // (2026 ED138 is 54667839) is its only number, and is what its .se1
+    // file is named by. Adding 20000000 to it names another body, and
+    // refusing it, as this did until 2026-12-12, meant no version 4
+    // engine was ever asked for one.
+    *pnaif = ipl - SE_AST_OFFSET;
+  else if (ipl > SE_AST_OFFSET)
     *pnaif = 20000000 + (ipl - SE_AST_OFFSET);
   else if (ipl > SE_PLMOON_OFFSET + 400 && ipl < SE_PLMOON_OFFSET + 1000 && (ipl % 100) != 0)
     *pnaif = ipl - SE_PLMOON_OFFSET;

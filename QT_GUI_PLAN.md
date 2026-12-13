@@ -12449,6 +12449,21 @@ this is the note that explains the wall of dialogs.
     the number out of a result's description with sscanf. The suite's
     window check requires the new label and both counts.
 
+296. **An unnumbered body never reached Prometheia** (2026-12-12, the
+    maintainer: "why does astrolog use swisseph instead of promethiea for
+    SPK ID objects like 54667839?"). `NaifFromSwissBody()` (ephswiss.h)
+    added 20000000 to every asteroid number and refused what passed
+    Swiss's `ipl` bound, so a body whose number is already its SPK-ID had
+    no version 4 form. Swiss answered it if it had an `.se1`, and it read
+    0Ari00 otherwise, including the 2,559 unnumbered bodies of the shipped
+    catalog. A number over 20000000 now goes as it is, on the library and
+    server routes alike. Checks in `ephproto_test` and the `prometheia`
+    group.
+
+    2026 ED138 itself (54667839) is not in the shipped catalog, so it
+    still needs a fuller one (`-bP prometheia.catalog`) to come from
+    Prometheia; with the shipped one Swiss answers it, from its file.
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.

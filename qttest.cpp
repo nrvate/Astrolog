@@ -21943,6 +21943,25 @@ static void TestPrometheiaQt()
           Check(fFalse, "the host path's Jupiter node did not compute");
       }
 
+      // An unnumbered body, whose number is its SPK-ID: 2010 KZ39, in the
+      // shipped catalog. The translation refused every one until
+      // 2026-12-12, so Swiss answered those it had a file for and the rest
+      // read 0Ari00, and the 2,559 in the shipped catalog were out of reach.
+      // The id that answered is the assertion: 20000000 added to it would
+      // be another body.
+      if (fCat) {
+        rgTypSwiss[0] = 1; rgObjSwiss[0] = 50525165; rgPntSwiss[0] = 0;
+        rgFlgSwiss[0] = 0;
+        EphQueryInit(&eqh, jd);
+        FEphQueryAdd(&eqh, custLo, 0, oEar, NULL);
+        FEphSubmitChain(&eqh, rgisrc, 1);
+        fHost = FEphRead(&eqh, custLo, &h1, &h2, &h3, &h4, &h5, &h6);
+        Check(fHost && eqh.rgisrc[0] == rgisrc[0] &&
+          eqh.rgrow[0].nNativeRes == 50525165,
+          "an unnumbered body, 2010 KZ39, is answered by its SPK-ID (%d)",
+          eqh.rgrow[0].nNativeRes);
+      }
+
       // A numbered body past 119000, which the plugin used to refuse as
       // unsupported on an upper bound nothing defines: Eris, Haumea,
       // Makemake, Gonggong and a dozen more of the Object Selections
