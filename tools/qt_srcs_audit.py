@@ -81,6 +81,47 @@ def unguarded_posix(sources):
     return hits
 
 
+# C++ headers that bring in <locale>, where Microsoft's library has members
+# called what astrolog.h's short macros are (neg, loop). Included after it
+# they are a hundred errors inside the library, on a Windows runner only --
+# behind #ifdef _WIN32 as much as not, so #if depth does not matter here.
+LOCALE_HEADERS = ('filesystem', 'locale', 'iostream', 'istream', 'ostream',
+                  'sstream', 'fstream', 'iomanip', 'regex')
+
+
+def locale_after_astrolog(sources):
+    hits = []
+    for name in sources:
+        path = os.path.join(ROOT, name)
+        if not os.path.exists(path):
+            continue
+        after = False
+        for i, line in enumerate(open(path, errors='replace'), 1):
+            m = re.match(r'\s*#\s*include\s*[<"]([^>"]+)[>"]', line)
+            if m and m.group(1) == 'astrolog.h':
+                after = True
+            elif m and after and m.group(1) in LOCALE_HEADERS:
+                hits.append((name, i, m.group(1)))
+    return hits
+
+
+# The shared core is compiled ONCE for both Windows binaries, without
+# QTTEST (tools/msvc-build-qt.cmd), so a definition behind it there is an
+# unresolved external in the test binary and nowhere else.
+def core_behind_qttest():
+    core = os.popen("python3 '%s' --only core"
+                    % os.path.join(ROOT, 'tools', 'qt-srcs.py')).read().split()
+    hits = []
+    for name in core:
+        if not name.endswith('.cpp'):
+            continue
+        for i, line in enumerate(open(os.path.join(ROOT, name),
+                                      errors='replace'), 1):
+            if re.match(r'\s*#\s*(if|ifdef|ifndef|elif)\b.*\bQTTEST\b', line):
+                hits.append((name, i))
+    return hits
+
+
 def main():
     bad = 0
     srcs = os.popen("python3 '%s' --test"
@@ -95,6 +136,22 @@ def main():
               'header does not exist. Guard it, or use the Qt equivalent --\n'
               'QDir::tempPath(), QCoreApplication::applicationPid(),\n'
               'QFile::remove() replaced the last set.')
+    hits = locale_after_astrolog([x for x in srcs if x.endswith('.cpp')])
+    if hits:
+        bad = 1
+        print('C++ library headers included after astrolog.h:')
+        for name, line, hdr in hits:
+            print('  %s:%d  <%s>' % (name, line, hdr))
+        print("\nMicrosoft's do not compile under astrolog.h's macros. "
+              'Include\nthem before it.')
+    hits = core_behind_qttest()
+    if hits:
+        bad = 1
+        print('QTTEST in the shared core:')
+        for name, line in hits:
+            print('  %s:%d' % (name, line))
+        print('\nThe MSVC build compiles these once, without it, for the\n'
+              'program and the test binary alike. Leave the code unguarded.')
     groups_bad = 0
     for makefile, argv in PAIRS:
         used, asked = groups_used(makefile), groups_asked(argv)

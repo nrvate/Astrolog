@@ -3327,9 +3327,9 @@ static flag FSwissJplMissed(int nRet, int32 *piflag)
 
 // The -bP jpl.file value the path was last set up with.
 static char szJplFileSet[cchSzMax*2] = "";
-#ifdef QTTEST
-flag fNoShippedEphemTest = fFalse;  // the suite's "no files anywhere"
-#endif
+// The suite's "no files anywhere". Not under QTTEST: the MSVC build compiles
+// this file once, without it, for the program and the test binary.
+flag fNoShippedEphemTest = fFalse;
 
 void SwissEnsurePath()
 {
@@ -3389,10 +3389,8 @@ void SwissEnsurePath()
   // program's own, left the planets to the built in formulas and Chiron at
   // 0Ari00. Prometheia's files are looked for there the same way.
   sprintf2(S(szShip), "%sephem", szData);
-#ifdef QTTEST
   if (!fNoShippedEphemTest)
-#endif
-  AddDirEphemQ(&edl, szShip, fFalse);
+    AddDirEphemQ(&edl, szShip, fFalse);
 
 #ifdef ENVIRON
   // The version specific system environment variable, then the general

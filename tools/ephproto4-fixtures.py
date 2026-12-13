@@ -38,7 +38,12 @@ def u16(v): return struct.pack("<H", v)
 def u32(v): return struct.pack("<I", v)
 def i32(v): return struct.pack("<i", v)
 def i64(v): return struct.pack("<q", v)
-def f32(v): return struct.pack("<f", v)
+def f32(v):
+    # A signalling NaN is written quieted, its quiet bit set, as converting
+    # it from a double does. Python before 3.14 did that by itself and 3.14
+    # does not, and the fixtures are frozen: two projects verify the set.
+    b = struct.pack("<f", v)
+    return b[:2] + bytes([b[2] | 0x40]) + b[3:] if v != v else b
 def f64(v): return struct.pack("<d", v)
 # Exact bit patterns, for the float fixtures: a NaN cannot be round-tripped
 # through a Python float and still be the pattern you meant, because the
