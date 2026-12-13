@@ -181,7 +181,8 @@ expect 0    "submodule: a source tree with no .git" tools/ci-assert-submodule.sh
 # The same question as the builds ask it: a warning with the command to run,
 # once, where the record and the checkout differ, and nothing where they do
 # not. Asked through an index of its own, so nothing here is touched.
-pin() { GIT_INDEX_FILE=$1 make -n 2>&1 | grep -c "run: git submodule update --init"; }
+# Without the "said already" a make around this script exports.
+pin() { GIT_INDEX_FILE=$1 env -u PROMETHEIA_PIN_ASKED make -n 2>&1 | grep -c "run: git submodule update --init"; }
 if [ -e .git ] && tools/ci-assert-submodule.sh >/dev/null 2>&1; then
   cp "$(git rev-parse --git-path index)" "$T/idx"
   expect fail "makefile: prometheia/ as recorded, no warning" pin "$T/idx"
