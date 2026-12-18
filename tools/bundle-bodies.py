@@ -69,7 +69,9 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UA = 'Astrolog tools/bundle-bodies.py (https://github.com/nrvate/Astrolog)'
+# Generic, and nothing that identifies the project, a person or a repository
+# (the maintainer, 2026-12-17); the pacing is what keeps the requests polite.
+UA = 'curl/8.5.0'
 SBDB = 'https://ssd-api.jpl.nasa.gov/sbdb_query.api'
 JOHNSTON = 'https://www.johnstonsarchive.net/astro/tnoslist.html'
 FIELDS = ('spkid,full_name,pdes,name,prefix,class,H,H_sigma,G,diameter,'

@@ -26,7 +26,9 @@ them any harm". Enforced here rather than remembered:
   - Strictly sequential. One request in flight. No threads, no pools.
   - At least SEC_BETWEEN between requests, measured from the END of one to
     the START of the next, so a slow reply never shortens the gap.
-  - An identifying User-Agent, so JPL can see who this is.
+  - A generic User-Agent that says nothing about the project, a person or
+    a repository (the maintainer, 2026-12-17). The pacing is what keeps
+    the requests polite.
   - Backoff 10/20/40s, three retries, then give up. A retry NEVER shortens
     the gap; that is the behaviour that gets an IP blocked, because the
     server is most loaded exactly when it is erroring.
@@ -36,7 +38,7 @@ them any harm". Enforced here rather than remembered:
   - Already-recorded cases are skipped, so an interrupted run resumes
     without asking JPL the same question twice.
 
-The pacing, the User-Agent shape and the resume-on-rerun property follow
+The pacing, the generic User-Agent and the resume-on-rerun property follow
 what the Prometheia project measured on 2026-09-17 fetching its own corpus
 of 40: strictly sequential at 5s, no throttling and no Retry-After seen.
 That is evidence about 40 requests at 5s, not a statement that JPL has no
@@ -63,9 +65,7 @@ SEC_BACKOFF = (10, 20, 40)
 SEC_TIMEOUT = 90.0
 CAP = 25
 
-UA = ("astrolog-horizons-fetch/1.0 (Astrolog 8.00-qt ephemeris source "
-      "fixture corpus; sequential, <=%d requests, >=%.0fs apart; "
-      "https://github.com/nrvate/Astrolog)" % (CAP, SEC_BETWEEN))
+UA = "curl/8.5.0"
 
 DIR = "ephsrv/horizons"
 BIN = "./astrolog-qt-test"

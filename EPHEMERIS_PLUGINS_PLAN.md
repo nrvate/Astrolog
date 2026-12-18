@@ -4322,8 +4322,8 @@ instructions for a human to copy is the thing this direction exists to stop.
      body**, so a plugin cannot carry one coverage range for the source;
      it must answer `ephErrOutsideCover` per object.
 
-   20 requests total, sequential, 5s apart, identifying User-Agent, no
-   retry needed. The pacing policy is enforced in
+   20 requests total, sequential, 5s apart, identifying User-Agent (a
+   generic one since 2026-12-17), no retry needed. The pacing policy is enforced in
    `tools/horizons-fetch.py` rather than remembered, and follows what the
    Prometheia project measured fetching its own corpus on 2026-09-17.
    **Nothing in any gate reaches the network.**
