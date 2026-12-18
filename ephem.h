@@ -355,7 +355,7 @@ extern void EphPromDebugReset(void);
 // Why this source did not answer an object of the cast just made, in plain
 // words, or NULL when it was not asked (ephprom.cpp).
 extern CONST char *SzEphPromObjWhy(int obj);
-// The library's version, "1.0.0", for the credits.
+// The library's version, "1.0.1", for the credits.
 extern CONST char *SzEphPromVersion(void);
 // What the engine's catalogs know of a body or a star besides where it is
 // (ephprom.cpp): for the shared core, which asks whichever source casts.

@@ -12573,6 +12573,15 @@ this is the note that explains the wall of dialogs.
     `main` now: `initial` stopped at 431205a, so watching it would never
     have shown the release.
 
+301. **Prometheia 1.0.1** (2026-12-17, the maintainer: "pin to 1.0.1").
+    One fix: asteroid 134340, asked by its SPK-ID 20134340 or as "1930 BM",
+    was integrated from its catalog orbit under Pluto's own pull and came
+    out hundreds of AU away; it is now the planetary ephemeris's Pluto.
+    The shipped `astrolog-bodies.epm` leaves 134340 out, so the default
+    data never reached it; a full catalog named in Ephemeris Settings
+    could (not tried here).
+    No source file was added or removed and the C ABI is still 6.
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.
