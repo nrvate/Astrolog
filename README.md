@@ -98,7 +98,7 @@ tree carries in `ephem/` and every installer ships:
 - JPL's **DE441**, cut to **1900-2100** (`linux_p1900p2100.441`, 18.6 MB),
   and the paths of the 16 most massive asteroids it was fitted with
   (`sb441-p1900p2100.bsp`, 7.6 MB);
-- a catalog of **13,808 small bodies** (`astrolog-bodies.epm`, 1.3 MB):
+- a catalog of **13,846 small bodies** (`astrolog-bodies.epm`, 1.4 MB):
   every numbered asteroid from 1 to 10000, and every body JPL lists with
   an aphelion beyond 7.5 AU whose orbit is good to a few arcminutes
   across those two centuries -- the named ones, the numbered and the
@@ -112,7 +112,7 @@ sit beside them: the first **29 main-belt asteroids**, Ceres to
 Amphitrite, and **39 outer bodies**, Pholus out to Chiminigagua, 1800 to
 2400. `tools/cut-ephemeris.sh` cuts other years of DE441 for the
 Prometheia source. `tools/bundle-bodies.py --catalog FULL.epm` cuts the
-13,808 bodies again from a full Prometheia catalog: `sbdb-YYYYMMDD.epm`,
+bodies again from a full Prometheia catalog: `sbdb-YYYYMMDD.epm`,
 about 150 MB, from a "Small-body catalog"
 [release](https://github.com/nrvate/ephemeris-prometheia/releases) of that
 project. The orbits are that catalog's and are as new as it is; what the

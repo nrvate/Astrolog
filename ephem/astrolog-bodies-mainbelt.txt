@@ -3,11 +3,11 @@ Numbered asteroids 1-10000 with aphelion inside 7.5 AU
 D_km: measured where a source gives one, else estimated from H and the albedo
 shown (class in brackets; "~" = class guessed from the elements).
 U: the orbit condition code, 0 best .. 9 worst.
-Orbits, H, U and names: NASA/JPL Small-Body Database (ssd.jpl.nasa.gov), 2026-10-25;
-the catalog's records: sbdb-20260916-refresh-20261025.epm.
+Orbits, H, U and names: NASA/JPL Small-Body Database (ssd.jpl.nasa.gov), 2026-12-17;
+the catalog's records: sbdb-20261217.epm.
 Sizes marked (Johnston), and the classes and assumed albedos in jclass: Wm. Robert
 Johnston, "List of known trans-Neptunian objects", johnstonsarchive.net/astro/tnoslist.html,
-retrieved 2026-10-25; his sources are at johnstonsarchive.net/astro/tnodiam.html.
+retrieved 2026-12-17; his sources are at johnstonsarchive.net/astro/tnodiam.html.
 
     #  number  name               designation  class  jclass  H      D_km   albedo  D_source        a      e      i      q      Q     U  spkid
     1  4       Vesta              A807 FA      MBA            3.25   523    0.423   measured (JPL)  2.361  0.090  7.14   2.148  2.57  0  20000004

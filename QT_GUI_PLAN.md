@@ -12582,6 +12582,26 @@ this is the note that explains the wall of dialogs.
     could (not tried here).
     No source file was added or removed and the C ABI is still 6.
 
+302. **The shipped bodies, cut again** (2026-12-17, the maintainer: "lets
+    update the catalog"). `astrolog-bodies.epm` came from Prometheia's
+    2026-10-25 catalog; it is now cut from `sbdb-20261217.epm`
+    (`catalog-20261217`, a full SBDB pull) by `tools/bundle-bodies.py`,
+    with a fresh fetch of its three inputs.
+    - 13,846 bodies, 1,390,366 bytes: 38 more distant unnumbered bodies,
+      none gone and none moved between groups. None was left out for
+      want of a record (item 291 left out 16 MPC-orbit bodies newer than
+      its catalog).
+    - It grew 8.6% for 0.3% more bodies because the catalog now carries a
+      numbered body's provisional designation: "1998 SL92" finds 887120,
+      which the old cut did not.
+    - Checked against the full catalog with Prometheia's `ephem`: all
+      13,846 designations and 9,148 names resolve to the same SPK-ID in
+      both and to SBDB's; every 20th body (693) answers bit-identically at
+      1901, 2026 and 2099, 2,079 answers. The same check against the 11-02
+      catalog finds 3 of 500 main-belt answers changed, so it can fail.
+    - The tool now sends a generic User-Agent (`b49a859`): it named the
+      project and its GitHub repository to JPL and Johnston's archive.
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.

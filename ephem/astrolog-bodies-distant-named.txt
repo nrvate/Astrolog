@@ -3,11 +3,11 @@ Named bodies with aphelion beyond 7.5 AU, U <= 4
 D_km: measured where a source gives one, else estimated from H and the albedo
 shown (class in brackets; "~" = class guessed from the elements).
 U: the orbit condition code, 0 best .. 9 worst.
-Orbits, H, U and names: NASA/JPL Small-Body Database (ssd.jpl.nasa.gov), 2026-10-25;
-the catalog's records: sbdb-20260916-refresh-20261025.epm.
+Orbits, H, U and names: NASA/JPL Small-Body Database (ssd.jpl.nasa.gov), 2026-12-17;
+the catalog's records: sbdb-20261217.epm.
 Sizes marked (Johnston), and the classes and assumed albedos in jclass: Wm. Robert
 Johnston, "List of known trans-Neptunian objects", johnstonsarchive.net/astro/tnoslist.html,
-retrieved 2026-10-25; his sources are at johnstonsarchive.net/astro/tnodiam.html.
+retrieved 2026-12-17; his sources are at johnstonsarchive.net/astro/tnodiam.html.
 
     #  number  name              designation  class  jclass         H      D_km  albedo  D_source              a         e      i       q       Q        U  spkid
     1  136199  Eris              2003 UB313   TNO    SDO            -1.26  2326  0.960   measured (Johnston)   67.934    0.438  43.93   38.163  97.71    3  20136199

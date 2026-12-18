@@ -227,7 +227,8 @@ data. The package checks still refuse a package with an `nrvate.as` in it.
 **`ephem/` holds Ephemeris Prometheia's data too, since work log item
 291** -- 28 MB beside the Swiss files' 19: JPL's DE441 cut to 1900-2100
 (`linux_p1900p2100.441`), the 16 asteroids' kernel cut to the same years
-(`sb441-p1900p2100.bsp`), and `astrolog-bodies.epm`, 13,808 bodies:
+(`sb441-p1900p2100.bsp`), and `astrolog-bodies.epm`, 13,846 bodies
+(cut from `sbdb-20261217.epm`, work log item 302):
 numbered 1-10000, and everything beyond 7.5 AU aphelion with orbit
 condition code U <= 4, cut from Prometheia's catalog by
 `tools/bundle-bodies.py`, with `astrolog-bodies-*.txt` listing them by H.
