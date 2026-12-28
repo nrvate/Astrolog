@@ -12602,6 +12602,15 @@ this is the note that explains the wall of dialogs.
     - The tool now sends a generic User-Agent (`b49a859`): it named the
       project and its GitHub repository to JPL and Johnston's archive.
 
+303. **Prometheia 1.1.0** (2026-12-28). Near-Earth asteroids are integrated
+    with the non-gravitational terms of JPL's orbit solutions; 34 of the
+    13,846 shipped bodies have them. The pin is v1.1.0 and
+    `astrolog-bodies.epm` is cut from Prometheia's catalog with the terms.
+    The two go together: reading that catalog needs 1.1.0.
+    - Against JPL Horizons (apparent, geocentric), Hathor, Nereus, Apollo
+      and 8014 are within 0.7" in 1901. In 2099 they are within 2.5",
+      except Hathor at 13.2", which is not explained here.
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.

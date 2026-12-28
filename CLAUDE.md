@@ -70,8 +70,7 @@ Work happens on branch **`qt`**.
   required checkout, the default ephemeris source, with Swiss kept as a
   selectable source and not the primary one. That reverses "don't make
   Prometheia the default" (2026-09-29). **The checkout has landed**: the
-  submodule at `prometheia/` (branch `main`, at its v1.0.1 since
-  2026-12-17; `initial` before 2026-12-13), compiled into every product build by `Makefile.prometheia` and on
+  submodule at `prometheia/` (branch `main`, at its v1.1.0), compiled into every product build by `Makefile.prometheia` and on
   Windows by `tools/msvc-build-qt.cmd`, from the library's own source list
   and under its own flags (work log item 290). The Win32 oracle stays
   Swiss-only. **Prometheia is the default since work log item 291**: the
@@ -228,7 +227,7 @@ data. The package checks still refuse a package with an `nrvate.as` in it.
 291** -- 28 MB beside the Swiss files' 19: JPL's DE441 cut to 1900-2100
 (`linux_p1900p2100.441`), the 16 asteroids' kernel cut to the same years
 (`sb441-p1900p2100.bsp`), and `astrolog-bodies.epm`, 13,846 bodies
-(cut from `sbdb-20261217.epm`, work log item 302):
+(work log item 303):
 numbered 1-10000, and everything beyond 7.5 AU aphelion with orbit
 condition code U <= 4, cut from Prometheia's catalog by
 `tools/bundle-bodies.py`, with `astrolog-bodies-*.txt` listing them by H.
