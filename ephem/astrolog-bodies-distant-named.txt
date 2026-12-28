@@ -4,7 +4,7 @@ D_km: measured where a source gives one, else estimated from H and the albedo
 shown (class in brackets; "~" = class guessed from the elements).
 U: the orbit condition code, 0 best .. 9 worst.
 Orbits, H, U and names: NASA/JPL Small-Body Database (ssd.jpl.nasa.gov), 2026-12-17;
-the catalog's records: sbdb-20261217-nongrav.epm.
+the catalog's records: sbdb-20261228.epm.
 Sizes marked (Johnston), and the classes and assumed albedos in jclass: Wm. Robert
 Johnston, "List of known trans-Neptunian objects", johnstonsarchive.net/astro/tnoslist.html,
 retrieved 2026-12-17; his sources are at johnstonsarchive.net/astro/tnodiam.html.

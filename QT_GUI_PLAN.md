@@ -12602,16 +12602,16 @@ this is the note that explains the wall of dialogs.
     - The tool now sends a generic User-Agent (`b49a859`): it named the
       project and its GitHub repository to JPL and Johnston's archive.
 
-303. **Prometheia 1.1.0** (2026-12-28). Near-Earth asteroids are integrated
-    with the non-gravitational terms of JPL's orbit solutions; 34 of the
-    13,846 shipped bodies have them. The pin is `41ffebb` on `main` and
-    `astrolog-bodies.epm` is cut from Prometheia's catalog with the terms.
+303. **Prometheia 1.1.2** (2026-12-28). Near-Earth asteroids are integrated
+    with the thrust terms of JPL's orbit solutions; 34 of the
+    13,846 shipped bodies have them. The pin is v1.1.2 and
+    `astrolog-bodies.epm` is cut from `sbdb-20261228.epm`.
     The two go together: reading that catalog needs 1.1.0.
     - Against JPL Horizons (apparent, geocentric), Hathor, Nereus, Apollo
       and 8014 are within 0.7" in 1901. In 2099 they are within 2.5",
       except Hathor at 13.2": it passes 0.006 AU from the Earth in October
       2086, and JPL's own uncertainty for it is far larger after that
-      (Prometheia's docs/VALIDATION.md, "Non-gravitational terms").
+      (Prometheia's docs/VALIDATION.md).
 
 ## Features this fork adds to both builds
 
