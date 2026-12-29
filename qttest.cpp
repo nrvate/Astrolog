@@ -55,6 +55,8 @@
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QProgressBar>
+#include <QtCore/QPointer>
+#include <atomic>
 #include <QtCore/QThread>
 #include <QtWidgets/QRadioButton>
 #include <QtCore/QMap>
@@ -683,6 +685,8 @@ static void TestPopupNetQt()
 static void DriveModalQt(void (*pfnOpen)(), std::function<void(QWidget *)> fnOn)
 {
   QTimer tPoll, tNet;
+  QPointer<QWidget> pwNet;
+  QElapsedTimer tmNet;
   flag fDone = fFalse;
 
   QObject::connect(&tPoll, &QTimer::timeout, [&]() {
@@ -696,14 +700,21 @@ static void DriveModalQt(void (*pfnOpen)(), std::function<void(QWidget *)> fnOn)
     fnOn(pw);
   });
   // If the dialog never appeared, or fnOn left it open, do not hang the
-  // run on it.
-  QObject::connect(&tNet, &QTimer::timeout, []() {
+  // run on it. Timed from when each modal became the active one, not from
+  // the start: fnOn can open several in turn, and one bound over them all
+  // closed the second file picker of a slow run before it was answered.
+  QObject::connect(&tNet, &QTimer::timeout, [&]() {
     QWidget *pw = QApplication::activeModalWidget();
-    if (pw != NULL)
+    if (pw != pwNet) {
+      pwNet = pw;
+      tmNet.start();
+    } else if (pw != NULL && tmNet.elapsed() >= 3000 * nScaleTest) {
+      tmNet.start();
       pw->close();
+    }
   });
   tPoll.start(80 * nScaleTest);
-  tNet.start(3000 * nScaleTest);
+  tNet.start(100 * nScaleTest);
   pfnOpen();
   tPoll.stop();
   tNet.stop();
@@ -7421,6 +7432,44 @@ static void TestFilePickersQt()
       "a 260 file folder completes at most 200 files plus its folder "
       "(%d)", pcomp->completionCount());
     pedit->clear();
+
+    // Files replaced while the list is built, as any busy folder has. The
+    // sort compared times it read as it went, and a file that went and came
+    // back sent it off the front of the list: a crash, found by a second
+    // suite's scratch files (2026-12-28). So with the bug this does not
+    // fail, it ends the run.
+    {
+      extern void FillCompleterTestQt(QObject *pw, CONST QString &qsDir);
+      QTemporaryDir dirC;
+      QString strC = dirC.path() + "/f%1";
+      std::atomic<bool> fStop(false);
+      QElapsedTimer tm;
+      int cFill = 0;
+      auto Make = [&strC](int n) {
+        QFile fileC(strC.arg(n));
+        if (fileC.open(QIODevice::WriteOnly))
+          fileC.close();
+      };
+
+      for (i = 0; i < 60; i++)
+        Make(i);
+      QThread *pth = QThread::create([&]() {
+        for (int n = 0; !fStop; n++) {
+          QFile::remove(strC.arg(n % 60));
+          Make(n * 7 % 60);
+        }
+      });
+      pth->start();
+      for (tm.start(); tm.elapsed() < 1000; cFill++)
+        FillCompleterTestQt(pcomp, dirC.path());
+      fStop = true;
+      pth->wait();
+      delete pth;
+      FillCompleterTestQt(pcomp, dirC.path());
+      Check(cFill > 0 && pmodel->stringList().size() ==
+        QDir(dirC.path()).entryList(QDir::Files).size(), "a folder whose "
+        "files are being replaced is listed (%d times)", cFill);
+    }
   }
   delete pdlgProbe;
   QDir(QDir::tempPath() + "/astrolog-qt-comp").removeRecursively();

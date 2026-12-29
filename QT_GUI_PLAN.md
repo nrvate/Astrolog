@@ -12613,6 +12613,19 @@ this is the note that explains the wall of dialogs.
       2086, and JPL's own uncertainty for it is far larger after that
       (Prometheia's docs/VALIDATION.md).
 
+304. **A file picker over a busy folder could crash** (2026-12-28, in
+    8.00-qt.24 to qt.29). Opening one sorts the folder's files by time for
+    the name field's completer, and `FillCompleterQt()` compared
+    `QFileInfo`s, which ask the disk again for a file that was missing.
+    A file replaced during the sort gave two answers, and `std::sort()` ran
+    off the front of the list. The times are read once now. Found by the
+    qt.30 checks, as a segfault under Save Chart while other suites wrote
+    to `/tmp`; the `file-pickers` group replaces files during the fill and
+    dies in 3 runs of 3 with the old sort.
+    - `DriveModalQt()`'s 3 second net timed the whole step, so on a busy
+      machine it closed the second of two pickers before it was answered.
+      It times each dialog now.
+
 ## Features this fork adds to both builds
 
 Everything else in this document is about reaching parity with Windows.

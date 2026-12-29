@@ -1521,7 +1521,7 @@ static void FillCompleterQt(CompleterFileQt *pcomp, CONST QString &qsDir)
   QStringListModel *pmodel = qobject_cast<QStringListModel *>(
     pcomp->model());
   QStringList rgstrDirs, rgstrFiles;
-  QList<QFileInfo> rginfo;
+  QList<QPair<qint64, QString> > rgfile;
   QDir dir(qsDir);
   int i;
 
@@ -1530,13 +1530,21 @@ static void FillCompleterQt(CompleterFileQt *pcomp, CONST QString &qsDir)
     return;
   rgstrDirs = dir.entryList(QDir::AllDirs | QDir::Drives |
     QDir::NoDotAndDotDot);
-  rginfo = dir.entryInfoList(QDir::Files);
-  std::sort(rginfo.begin(), rginfo.end(),
-    [](CONST QFileInfo &a, CONST QFileInfo &b) {
-    return a.lastModified() > b.lastModified();
+  // Each time is read once, before the sort. A QFileInfo asks the disk again
+  // for a file that was missing the last time, so comparing them directly
+  // gave a file being replaced two answers within one sort, and std::sort()
+  // ran off the front of the list and crashed.
+  for (CONST QFileInfo &info : dir.entryInfoList(QDir::Files)) {
+    QDateTime tim = info.lastModified();
+    rgfile.append(qMakePair(tim.isValid() ? tim.toMSecsSinceEpoch() :
+      (qint64)0, info.fileName()));
+  }
+  std::sort(rgfile.begin(), rgfile.end(),
+    [](CONST QPair<qint64, QString> &a, CONST QPair<qint64, QString> &b) {
+    return a.first > b.first;
   });
-  for (i = 0; i < rginfo.size() && i < cFilesCompleteMax; i++)
-    rgstrFiles.append(rginfo[i].fileName());
+  for (i = 0; i < rgfile.size() && i < cFilesCompleteMax; i++)
+    rgstrFiles.append(rgfile[i].second);
   pmodel->setStringList(rgstrDirs + rgstrFiles);
 }
 
@@ -1544,6 +1552,11 @@ static void FillCompleterQt(CompleterFileQt *pcomp, CONST QString &qsDir)
 flag FCompleterBoundedTestQt(CONST QObject *pw)
 {
   return dynamic_cast<CONST CompleterFileQt *>(pw) != NULL;
+}
+
+void FillCompleterTestQt(QObject *pw, CONST QString &qsDir)
+{
+  FillCompleterQt(dynamic_cast<CompleterFileQt *>(pw), qsDir);
 }
 #endif
 
