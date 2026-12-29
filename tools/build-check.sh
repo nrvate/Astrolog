@@ -40,7 +40,7 @@ recipe() {
     *rockylinux:10)
       echo 'dnf install -y -q dnf-plugins-core >/dev/null 2>&1; (dnf config-manager --set-enabled crb || dnf config-manager --enable crb) >/dev/null 2>&1; dnf install -y -q --setopt=install_weak_deps=False gcc-c++ make pkgconf-pkg-config libX11-devel libzstd-devel qt6-qtbase-devel qt6-qtwebsockets-devel' ;;
     archlinux*)
-      echo 'pacman -Sy --noconfirm --needed gcc make pkgconf libx11 zstd qt6-base qt6-websockets >/dev/null' ;;
+      echo 'pacman -Syu --noconfirm --needed gcc make pkgconf libx11 zstd qt6-base qt6-websockets >/dev/null' ;;
     opensuse/*)
       echo 'zypper -n --gpg-auto-import-keys refresh >/dev/null && zypper -n install -y gcc-c++ make pkgconf-pkg-config libX11-devel libzstd-devel qt6-base-devel qt6-websockets-devel >/dev/null' ;;
     alpine*)
